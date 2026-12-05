@@ -17,6 +17,18 @@ from strategy import (
     planned_trade,
     build_entry,
     MIN_RR as STRATEGY_MIN_RR,
+    _closed_at,
+    _h4_context,
+    _h1_opposing_reaction_veto,
+    _find_h1_setup_before,
+    _h1_range_reaction,
+    _m15_trigger,
+    _d1_ema50_conflict,
+    _variant_c_allows,
+    _ema_state,
+    _range,
+    _m15_fast_ema_confirms,
+    price_action,
 )
 
 try:
@@ -33,6 +45,132 @@ M15_WS_LAST_CANDLE = {}
 # One-time per position: deep M1 recovery when the position predates the
 # normal 2,000-candle window and its recorded max-R never reached protection.
 M1_TRAIL_BACKFILL_DONE = set()
+
+
+
+
+# ============================================================
+# NO-SETUP DIAGNOSTICS (READ-ONLY; DOES NOT CHANGE STRATEGY)
+# ============================================================
+
+def diagnose_no_setup(h4_rows, h1_rows, m15_rows, d1_rows=None):
+    """
+    Explain the first failed gate in find_latest_setup().
+    Calls the same strategy helpers with the same closed-candle boundary.
+    Diagnostic only: returns text and never changes a signal or trade decision.
+    """
+    if not m15_rows:
+        return "M15_DATA_EMPTY"
+
+    as_of_ts = int(m15_rows[-1]["time"])
+    h4c = _closed_at(h4_rows, 14400, as_of_ts)
+    h1c = _closed_at(h1_rows, 3600, as_of_ts)
+    m15c = _closed_at(m15_rows, 900, as_of_ts)
+    d1c = _closed_at(d1_rows or [], 86400, as_of_ts)
+
+    if len(m15c) < 120:
+        return f"M15_HISTORY_TOO_SHORT count={len(m15c)} required=120"
+
+    h4 = _h4_context(h4c, rows_are_closed=True)
+    direction = h4.get("bias")
+
+    if direction is not None:
+        path = "TREND"
+        if _h1_opposing_reaction_veto(h1c, direction):
+            return f"{path}: H1_OPPOSING_REACTION_VETO direction={direction}"
+
+        h1_setup = _find_h1_setup_before(
+            h1c, m15c[-1]["time"], direction, rows_are_closed=True
+        )
+        if not h1_setup:
+            return f"{path}: H1_RETEST_OR_PRICE_ACTION_NOT_FOUND direction={direction}"
+
+        trigger_reason = _diagnose_m15_trigger_gate(
+            m15c, direction, h1_setup["signal_time"],
+            min(h1_setup["ema9"], h1_setup["ema18"])
+            if h1_setup.get("level_type") == "EMA9_18"
+            else h1_setup.get("ema50") if h1_setup.get("level_type") == "EMA50"
+            else h1_setup.get("level"),
+            max(h1_setup["ema9"], h1_setup["ema18"])
+            if h1_setup.get("level_type") == "EMA9_18"
+            else h1_setup.get("ema50") if h1_setup.get("level_type") == "EMA50"
+            else h1_setup.get("level"),
+        )
+        if trigger_reason:
+            return f"{path}: {trigger_reason}"
+
+        if _d1_ema50_conflict(
+            d1c, direction, m15c[-1]["close"], m15c[-1]["time"],
+            rows_are_closed=True
+        ):
+            return f"{path}: D1_EMA50_CONFLICT direction={direction}"
+
+        signal = {
+            "model": "TREND_H4_H1_M15",
+            "direction": direction,
+        }
+        if not _variant_c_allows(signal, m15c):
+            return f"{path}: M15_STRUCTURE_VETO direction={direction}"
+        return f"{path}: DIAGNOSTIC_INCONSISTENCY no failed gate found"
+
+    # H4 has no directional bias: the production strategy tries RANGE instead.
+    if h4.get("regime") != "NEUTRAL" or h4.get("bias") is not None:
+        return f"H4_CONTEXT_NOT_ELIGIBLE regime={h4.get('regime')} bias={h4.get('bias')}"
+
+    if len(h1c) < 60:
+        return f"RANGE: H1_HISTORY_TOO_SHORT count={len(h1c)} required=60"
+
+    h1_reaction = _h1_range_reaction(h1c)
+    if not h1_reaction:
+        return "RANGE: H1_SUPPORT_RESISTANCE_REACTION_OR_PRICE_ACTION_NOT_FOUND"
+
+    direction = h1_reaction["direction"]
+    if _h1_opposing_reaction_veto(h1c, direction):
+        return f"RANGE: H1_OPPOSING_REACTION_VETO direction={direction}"
+
+    trigger_reason = _diagnose_m15_trigger_gate(
+        m15c, direction, h1_reaction["signal_time"],
+        h1_reaction.get("level"), h1_reaction.get("level")
+    )
+    if trigger_reason:
+        return f"RANGE: {trigger_reason}"
+
+    return "RANGE: DIAGNOSTIC_INCONSISTENCY no failed gate found"
+
+
+def _diagnose_m15_trigger_gate(m15_rows, direction, after_time, anchor_low, anchor_high):
+    """Describe the exact M15 gate used by strategy._m15_trigger()."""
+    if not m15_rows:
+        return "M15_DATA_EMPTY"
+    candle = m15_rows[-1]
+    if int(candle["time"]) <= int(after_time):
+        return f"M15_TRIGGER_NOT_AFTER_H1 h1_time={after_time} m15_time={candle['time']}"
+
+    e9, e18, _, _, av = _ema_state(m15_rows)
+    i = len(m15_rows) - 1
+    tolerance = max(av[i] * 0.60, _range(candle) * 0.25)
+    if anchor_low is not None and anchor_high is not None:
+        touches_zone = (
+            candle["low"] <= anchor_high + tolerance
+            and candle["high"] >= anchor_low - tolerance
+        )
+        if not touches_zone:
+            return (
+                f"M15_H1_ZONE_NOT_TOUCHED direction={direction} "
+                f"low={candle['low']} high={candle['high']} "
+                f"anchor_low={anchor_low} anchor_high={anchor_high}"
+            )
+
+    if not _m15_fast_ema_confirms(candle, direction, e9[i], e18[i]):
+        return (
+            f"M15_FAST_EMA_CLOSE_NOT_CONFIRMED direction={direction} "
+            f"close={candle['close']} ema9={e9[i]} ema18={e18[i]}"
+        )
+
+    opposite = "SHORT" if direction == "LONG" else "LONG"
+    if price_action(candle, m15_rows[:-1], opposite)["ok"]:
+        return f"M15_OPPOSING_PRICE_ACTION_VETO direction={direction}"
+    return None
 
 
 # ============================================================
@@ -2161,8 +2299,10 @@ def _live_refresh_impl():
             if not active or symbol in LIVE_EXECUTORS:
                 setup = find_latest_setup(h4, h1, m15, d1)
                 if not setup:
+                    no_setup_reason = diagnose_no_setup(h4, h1, m15, d1)
                     print(
-                        f"LIVE_ANALYSIS symbol={symbol} result=NO_SETUP",
+                        f"LIVE_ANALYSIS symbol={symbol} result=NO_SETUP "
+                        f"reason={no_setup_reason}",
                         flush=True,
                     )
                 if setup:
