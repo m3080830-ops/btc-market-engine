@@ -110,6 +110,31 @@ def fetch_range(symbol: str, interval: str, start_ts: int, end_ts: int):
     return [by_time[t] for t in sorted(by_time)]
 
 
+def repair_m15_from_m1(m15_rows, m1_rows, start_ts, end_ts):
+    """Fill missing M15 bars only when all 15 constituent M1 bars exist."""
+    by_m15 = {int(r["time"]): dict(r) for r in m15_rows}
+    by_m1 = {int(r["time"]): r for r in m1_rows}
+    first = (int(start_ts) // 900) * 900
+    recovered = []
+    for bucket in range(first, int(end_ts), 900):
+        if bucket in by_m15:
+            continue
+        parts = [by_m1.get(bucket + offset) for offset in range(0, 900, 60)]
+        if any(row is None for row in parts):
+            continue
+        by_m15[bucket] = {
+            "time": bucket,
+            "open": float(parts[0]["open"]),
+            "high": max(float(row["high"]) for row in parts),
+            "low": min(float(row["low"]) for row in parts),
+            "close": float(parts[-1]["close"]),
+            "vol": sum(float(row.get("vol", 0.0)) for row in parts),
+            "reconstructed_from_m1": True,
+        }
+        recovered.append(bucket)
+    return [by_m15[t] for t in sorted(by_m15)], recovered
+
+
 def load_strategy(cache_dir: Path):
     cache_dir.mkdir(parents=True, exist_ok=True)
     path = cache_dir / f"strategy_{PRODUCTION_COMMIT[:12]}.py"
@@ -390,15 +415,24 @@ def main():
             "Hour4": fetch_range(symbol, "Hour4", end_ts - HISTORY["Hour4"] * TF["Hour4"], end_ts),
             "Day1": fetch_range(symbol, "Day1", end_ts - HISTORY["Day1"] * TF["Day1"], end_ts),
         }
+        histories["Min15"], recovered_m15 = repair_m15_from_m1(
+            histories["Min15"], histories["Min1"], start_ts, end_ts
+        )
         qc = {"m1": gap_report(histories["Min1"], 60, start_ts, end_ts),
               "m15": gap_report(histories["Min15"], 900, start_ts, end_ts),
               "h1": gap_report(histories["Min60"], 3600, start_ts, end_ts),
               "h4": gap_report(histories["Hour4"], 14400, start_ts, end_ts),
               "d1": gap_report(histories["Day1"], 86400, start_ts, end_ts)}
+        qc["m15_recovered_from_m1"] = [utc_text(ts) for ts in recovered_m15]
         report["meta"].setdefault("data_quality", {})[symbol] = qc
         print("M1 QC:", qc["m1"])
-        if qc["m1"]["missing_bars"]:
-            raise RuntimeError(f"M1 candle gaps for {symbol}: {qc['m1']['missing_bars']} missing; refusing incomplete results")
+        print("M15 recovered from complete M1:", qc["m15_recovered_from_m1"])
+        if qc["m1"]["missing_bars"] or qc["m15"]["missing_bars"]:
+            raise RuntimeError(
+                f"Missing candles for {symbol}: "
+                f"M1={qc['m1']['missing_bars']}, M15={qc['m15']['missing_bars']}; "
+                "refusing incomplete results"
+            )
         trades, counters = simulate_symbol(strategy, symbol, histories, start_ts, end_ts)
         summary = summarize(trades, counters)
         summary["data_quality"] = qc
