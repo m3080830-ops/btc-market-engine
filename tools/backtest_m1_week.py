@@ -298,6 +298,8 @@ def simulate_symbol(strategy, symbol, histories, start_ts, end_ts):
         m15c = closed_at(histories["Min15"], "Min15", decision_time)[-HISTORY["Min15"]:]
         d1c = closed_at(histories["Day1"], "Day1", decision_time)[-HISTORY["Day1"]:]
         setup = strategy.find_latest_setup(h4c, h1c, m15c, d1c, as_of_ts=decision_time)
+        if not setup:
+            continue
         counters["setups_found"] += 1
         position, reject = make_trade(strategy, symbol, setup, decision_time, m1_by_time, histories)
         if reject:
