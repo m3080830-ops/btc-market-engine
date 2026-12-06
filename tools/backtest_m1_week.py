@@ -410,10 +410,10 @@ def main():
         print(f"\nFetching {symbol}...")
         histories = {
             "Min1": fetch_range(symbol, "Min1", m1_start, end_ts),
-            "Min15": fetch_range(symbol, "Min15", end_ts - HISTORY["Min15"] * TF["Min15"], end_ts),
-            "Min60": fetch_range(symbol, "Min60", end_ts - HISTORY["Min60"] * TF["Min60"], end_ts),
-            "Hour4": fetch_range(symbol, "Hour4", end_ts - HISTORY["Hour4"] * TF["Hour4"], end_ts),
-            "Day1": fetch_range(symbol, "Day1", end_ts - HISTORY["Day1"] * TF["Day1"], end_ts),
+            "Min15": fetch_range(symbol, "Min15", start_ts - HISTORY["Min15"] * TF["Min15"], end_ts),
+            "Min60": fetch_range(symbol, "Min60", start_ts - HISTORY["Min60"] * TF["Min60"], end_ts),
+            "Hour4": fetch_range(symbol, "Hour4", start_ts - HISTORY["Hour4"] * TF["Hour4"], end_ts),
+            "Day1": fetch_range(symbol, "Day1", start_ts - HISTORY["Day1"] * TF["Day1"], end_ts),
         }
         histories["Min15"], recovered_m15 = repair_m15_from_m1(
             histories["Min15"], histories["Min1"], start_ts, end_ts
