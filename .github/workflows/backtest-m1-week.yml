@@ -1,0 +1,62 @@
+name: M1 no-lookahead backtest
+
+on:
+  push:
+    branches:
+      - backtest/m1-week-no-lookahead
+    paths:
+      - tools/backtest_m1_week.py
+      - .github/workflows/backtest-m1-week.yml
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout isolated backtest branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Apply entry-candle timing correction
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          path = Path("tools/backtest_m1_week.py")
+          source = path.read_text(encoding="utf-8")
+          old = 'previous_bar_time > position["entry_time"]'
+          new = 'previous_bar_time >= position["entry_time"]'
+          if source.count(old) != 1:
+              raise SystemExit("Expected exactly one entry-candle condition to correct")
+          path.write_text(source.replace(old, new), encoding="utf-8")
+          PY
+
+      - name: Compile and run no-lookahead sanity tests
+        run: |
+          python -m py_compile tools/backtest_m1_week.py
+          python - <<'PY'
+          import importlib.util
+          spec = importlib.util.spec_from_file_location("m1_backtest", "tools/backtest_m1_week.py")
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          module.run_sanity_tests()
+          print("SANITY_OK")
+          PY
+
+      - name: Run 7-day BTC/ETH replay on M1
+        run: python tools/backtest_m1_week.py --days 7 --output backtest_m1_week_output
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: btc-eth-m1-backtest-7d
+          path: backtest_m1_week_output/
+          if-no-files-found: warn
+          retention-days: 14
