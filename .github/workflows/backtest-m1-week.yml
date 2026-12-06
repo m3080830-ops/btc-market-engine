@@ -24,19 +24,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Apply entry-candle timing correction
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          path = Path("tools/backtest_m1_week.py")
-          source = path.read_text(encoding="utf-8")
-          old = 'previous_bar_time > position["entry_time"]'
-          new = 'previous_bar_time >= position["entry_time"]'
-          if source.count(old) != 1:
-              raise SystemExit("Expected exactly one entry-candle condition to correct")
-          path.write_text(source.replace(old, new), encoding="utf-8")
-          PY
-
       - name: Compile and run no-lookahead sanity tests
         run: |
           python -m py_compile tools/backtest_m1_week.py
