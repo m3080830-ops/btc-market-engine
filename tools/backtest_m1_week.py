@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = "m3080830-ops/btc-market-engine"
-PRODUCTION_COMMIT = "a6fa536bad3cc4ed634360d021bad4431f3ba566"
+PRODUCTION_COMMIT = "7ff5add39d43481eb34b006daeaa96fa43ae5f81"
 STRATEGY_URL = f"https://raw.githubusercontent.com/{REPO}/{PRODUCTION_COMMIT}/strategy.py"
 BASE_URL = "https://api.mexc.com/api/v1/contract/kline"
 SYMBOLS = ("BTC_USDT", "ETH_USDT")
