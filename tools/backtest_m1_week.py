@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Read-only chronological M1 replay of the exact production BTC/ETH strategy.
+"""Read-only chronological M1 replay of the historical baseline_new_tp BTC/ETH strategy variant.
 
-Pinned to the Cloud Run production code revision's strategy.py commit.
+Pinned to Nov-23 baseline entry logic and Nov-26 structural TP logic.
 Only public MEXC Futures candle GET endpoints are used. No keys, account access,
 orders, stop modifications, repository writes, or deployments.
 
@@ -29,8 +29,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = "m3080830-ops/btc-market-engine"
-PRODUCTION_COMMIT = "7ff5add39d43481eb34b006daeaa96fa43ae5f81"
-STRATEGY_URL = f"https://raw.githubusercontent.com/{REPO}/{PRODUCTION_COMMIT}/strategy.py"
+BASELINE_COMMIT = "23196f23b665ddd23cfed1da90be89f643d35dc4"
+TP_COMMIT = "675be0bb66ef0bf581e1c0db89160e2c94de3e0c"
+BASELINE_URL = f"https://raw.githubusercontent.com/{REPO}/{BASELINE_COMMIT}/strategy.py"
+TP_URL = f"https://raw.githubusercontent.com/{REPO}/{TP_COMMIT}/strategy.py"
 BASE_URL = "https://api.mexc.com/api/v1/contract/kline"
 SYMBOLS = ("BTC_USDT", "ETH_USDT")
 TF = {"Min1": 60, "Min15": 900, "Min60": 3600, "Hour4": 14400, "Day1": 86400}
@@ -136,18 +138,25 @@ def repair_m15_from_m1(m15_rows, m1_rows, start_ts, end_ts):
 
 
 def load_strategy(cache_dir: Path):
+    """Exact baseline_new_tp: Nov-23 entry logic plus Nov-26 structural TP."""
     cache_dir.mkdir(parents=True, exist_ok=True)
-    path = cache_dir / f"strategy_{PRODUCTION_COMMIT[:12]}.py"
-    if not path.exists():
-        req = urllib.request.Request(STRATEGY_URL, headers={"User-Agent": "BTC-Market-Engine-M1-Backtest/1.0"})
-        with urllib.request.urlopen(req, timeout=30) as response:
-            path.write_text(response.read().decode("utf-8"), encoding="utf-8")
-    spec = importlib.util.spec_from_file_location("pinned_production_strategy", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("Cannot load the pinned production strategy.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    loaded = []
+    for label, commit, url in (("baseline", BASELINE_COMMIT, BASELINE_URL),
+                               ("tp", TP_COMMIT, TP_URL)):
+        path = cache_dir / f"strategy_{label}_{commit[:12]}.py"
+        if not path.exists():
+            req = urllib.request.Request(url, headers={"User-Agent": "BTC-Market-Engine-M1-Backtest/1.0"})
+            with urllib.request.urlopen(req, timeout=30) as response:
+                path.write_text(response.read().decode("utf-8"), encoding="utf-8")
+        spec = importlib.util.spec_from_file_location(f"baseline_new_tp_{label}", path)
+        if spec is None or spec.loader is None:
+            raise RuntimeError(f"Cannot load {label} strategy.py at {commit}")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        loaded.append(module)
+    baseline, tp = loaded
+    baseline.planned_trade = tp.planned_trade
+    return baseline
 
 
 def closed_at(rows, interval: str, as_of_ts: int):
@@ -263,6 +272,16 @@ def simulate_symbol(strategy, symbol, histories, start_ts, end_ts):
     counters = defaultdict(int)
     trades = []
     position = None
+    historical_signals = strategy.find_historical_setups(
+        histories["Hour4"], histories["Min60"], histories["Min15"], histories["Day1"])
+    setup_by_entry_time = {}
+    for historical_setup in historical_signals:
+        historical_entry = strategy.build_entry(historical_setup, histories["Min15"])
+        if historical_entry is None:
+            continue
+        entry_ts = int(historical_entry["time"])
+        if int(start_ts) <= entry_ts < int(end_ts):
+            setup_by_entry_time[entry_ts] = historical_setup
     first_t = ((int(start_ts) + 59) // 60) * 60
     for decision_time in range(first_t, int(end_ts), 60):
         exited_at_boundary = False
@@ -294,20 +313,7 @@ def simulate_symbol(strategy, symbol, histories, start_ts, end_ts):
         # same refresh in which the position is only just marked closed.
         if position is not None or exited_at_boundary or decision_time % 900 != 0:
             continue
-        h4c = closed_at(histories["Hour4"], "Hour4", decision_time)[-HISTORY["Hour4"]:]
-        h1c = closed_at(histories["Min60"], "Min60", decision_time)[-HISTORY["Min60"]:]
-        m15c = closed_at(histories["Min15"], "Min15", decision_time)[-HISTORY["Min15"]:]
-        d1c = closed_at(histories["Day1"], "Day1", decision_time)[-HISTORY["Day1"]:]
-        assert all(r["time"] + TF["Hour4"] <= decision_time for r in h4c)
-        assert all(r["time"] + TF["Min60"] <= decision_time for r in h1c)
-        assert all(r["time"] + TF["Min15"] <= decision_time for r in m15c)
-        assert all(r["time"] + TF["Day1"] <= decision_time for r in d1c)
-        try:
-            setup = strategy.find_latest_setup(h4c, h1c, m15c, d1c, as_of_ts=decision_time)
-        except TypeError as exc:
-            if "as_of_ts" not in str(exc):
-                raise
-            setup = strategy.find_latest_setup(h4c, h1c, m15c, d1c)
+        setup = setup_by_entry_time.get(decision_time)
         if not setup:
             continue
         counters["setups_found"] += 1
