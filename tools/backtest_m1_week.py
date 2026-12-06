@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Read-only chronological M1 replay of the historical baseline_new_tp BTC/ETH strategy variant.
+"""Read-only chronological M1 replay of the current production BTC/ETH strategy.
 
-Pinned to Nov-23 baseline entry logic and Nov-26 structural TP logic.
+Pinned to Current production strategy commit.
 Only public MEXC Futures candle GET endpoints are used. No keys, account access,
 orders, stop modifications, repository writes, or deployments.
 
@@ -29,10 +29,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = "m3080830-ops/btc-market-engine"
-BASELINE_COMMIT = "23196f23b665ddd23cfed1da90be89f643d35dc4"
-TP_COMMIT = "675be0bb66ef0bf581e1c0db89160e2c94de3e0c"
-BASELINE_URL = f"https://raw.githubusercontent.com/{REPO}/{BASELINE_COMMIT}/strategy.py"
-TP_URL = f"https://raw.githubusercontent.com/{REPO}/{TP_COMMIT}/strategy.py"
+STRATEGY_COMMIT = "a6fa536bad3cc4ed634360d021bad4431f3ba566"
+STRATEGY_URL = f"https://raw.githubusercontent.com/{REPO}/{STRATEGY_COMMIT}/strategy.py"
 BASE_URL = "https://api.mexc.com/api/v1/contract/kline"
 SYMBOLS = ("BTC_USDT", "ETH_USDT")
 TF = {"Min1": 60, "Min15": 900, "Min60": 3600, "Hour4": 14400, "Day1": 86400}
@@ -43,7 +41,7 @@ REQUEST_PAUSE = 0.10
 ENTRY_TAKER_FEE = 0.0008
 EXIT_MAKER_FEE = 0.0006
 EXIT_TAKER_FEE = 0.0008
-MIN_STOP_PCT = {"BTC_USDT": 0.004, "ETH_USDT": 0.005}
+MIN_STOP_PCT = {"BTC_USDT": 0.005, "ETH_USDT": 0.005}
 SL_PROTECT_ACTIVATION_R = 0.5
 SL_PROTECT_LOCK_R = -0.5
 TRAIL_ACTIVATION_R = 0.7
@@ -138,26 +136,18 @@ def repair_m15_from_m1(m15_rows, m1_rows, start_ts, end_ts):
 
 
 def load_strategy(cache_dir: Path):
-    """Exact baseline_new_tp: Nov-23 entry logic plus Nov-26 structural TP."""
     cache_dir.mkdir(parents=True, exist_ok=True)
-    loaded = []
-    for label, commit, url in (("baseline", BASELINE_COMMIT, BASELINE_URL),
-                               ("tp", TP_COMMIT, TP_URL)):
-        path = cache_dir / f"strategy_{label}_{commit[:12]}.py"
-        if not path.exists():
-            req = urllib.request.Request(url, headers={"User-Agent": "BTC-Market-Engine-M1-Backtest/1.0"})
-            with urllib.request.urlopen(req, timeout=30) as response:
-                path.write_text(response.read().decode("utf-8"), encoding="utf-8")
-        spec = importlib.util.spec_from_file_location(f"baseline_new_tp_{label}", path)
-        if spec is None or spec.loader is None:
-            raise RuntimeError(f"Cannot load {label} strategy.py at {commit}")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        loaded.append(module)
-    baseline, tp = loaded
-    baseline.planned_trade = tp.planned_trade
-    return baseline
-
+    path = cache_dir / f"strategy_{STRATEGY_COMMIT[:12]}.py"
+    if not path.exists():
+        req = urllib.request.Request(STRATEGY_URL, headers={"User-Agent": "BTC-Market-Engine-M1-Backtest/1.0"})
+        with urllib.request.urlopen(req, timeout=30) as response:
+            path.write_text(response.read().decode("utf-8"), encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("current_production_strategy", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Cannot load current production strategy.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 def closed_at(rows, interval: str, as_of_ts: int):
     step = TF[interval]
@@ -272,16 +262,6 @@ def simulate_symbol(strategy, symbol, histories, start_ts, end_ts):
     counters = defaultdict(int)
     trades = []
     position = None
-    historical_signals = strategy.find_historical_setups(
-        histories["Hour4"], histories["Min60"], histories["Min15"], histories["Day1"])
-    setup_by_entry_time = {}
-    for historical_setup in historical_signals:
-        historical_entry = strategy.build_entry(historical_setup, histories["Min15"])
-        if historical_entry is None:
-            continue
-        entry_ts = int(historical_entry["time"])
-        if int(start_ts) <= entry_ts < int(end_ts):
-            setup_by_entry_time[entry_ts] = historical_setup
     first_t = ((int(start_ts) + 59) // 60) * 60
     for decision_time in range(first_t, int(end_ts), 60):
         exited_at_boundary = False
@@ -313,9 +293,11 @@ def simulate_symbol(strategy, symbol, histories, start_ts, end_ts):
         # same refresh in which the position is only just marked closed.
         if position is not None or exited_at_boundary or decision_time % 900 != 0:
             continue
-        setup = setup_by_entry_time.get(decision_time)
-        if not setup:
-            continue
+        h4c = closed_at(histories["Hour4"], "Hour4", decision_time)[-HISTORY["Hour4"]:]
+        h1c = closed_at(histories["Min60"], "Min60", decision_time)[-HISTORY["Min60"]:]
+        m15c = closed_at(histories["Min15"], "Min15", decision_time)[-HISTORY["Min15"]:]
+        d1c = closed_at(histories["Day1"], "Day1", decision_time)[-HISTORY["Day1"]:]
+        setup = strategy.find_latest_setup(h4c, h1c, m15c, d1c, as_of_ts=decision_time)
         counters["setups_found"] += 1
         position, reject = make_trade(strategy, symbol, setup, decision_time, m1_by_time, histories)
         if reject:
@@ -416,7 +398,7 @@ def main():
     start_ts = end_ts - args.days * 86400
     m1_start = start_ts - M1_FETCH_LIMIT * 60
     report = {"meta": {"window_start_utc": utc_text(start_ts), "window_end_utc": utc_text(end_ts),
-                       "days": args.days, "baseline_entry_strategy_commit": BASELINE_COMMIT, "structural_tp_strategy_commit": TP_COMMIT, "variant": "baseline_new_tp",
+                       "days": args.days, "strategy_commit": STRATEGY_COMMIT, "variant": "current_strategy_btc_min_stop_0.5pct",
                        "entry_assumption": "next M1 candle open at M15 close boundary; entry candle is not managed",
                        "m1_management": "closed M1 bars only; production 2,000-row request approximated by rolling 1,999 closed bars",
                        "stop_protection_activation_r": SL_PROTECT_ACTIVATION_R, "stop_protection_lock_r": SL_PROTECT_LOCK_R,
@@ -426,7 +408,7 @@ def main():
                        "no_lookahead": "each TF snapshot is filtered to open_time + timeframe <= decision_time; entry candle not used for management; M1 swing pivot requires confirmation before managed candle"},
               "results": {}, "trades": []}
     print(f"Range: {utc_text(start_ts)} -> {utc_text(end_ts)} ({args.days} days)")
-    print(f"Variant: baseline_new_tp | entry={BASELINE_COMMIT} | TP={TP_COMMIT}")
+    print(f"Current strategy: {STRATEGY_COMMIT} | BTC and ETH minimum stop distance: 0.5%")
     print("Public MEXC OHLCV GET only; no API keys, account calls or order endpoints.")
     for symbol in SYMBOLS:
         print(f"\nFetching {symbol}...")
