@@ -416,7 +416,7 @@ def main():
     start_ts = end_ts - args.days * 86400
     m1_start = start_ts - M1_FETCH_LIMIT * 60
     report = {"meta": {"window_start_utc": utc_text(start_ts), "window_end_utc": utc_text(end_ts),
-                       "days": args.days, "production_strategy_commit": PRODUCTION_COMMIT,
+                       "days": args.days, "baseline_entry_strategy_commit": BASELINE_COMMIT, "structural_tp_strategy_commit": TP_COMMIT, "variant": "baseline_new_tp",
                        "entry_assumption": "next M1 candle open at M15 close boundary; entry candle is not managed",
                        "m1_management": "closed M1 bars only; production 2,000-row request approximated by rolling 1,999 closed bars",
                        "stop_protection_activation_r": SL_PROTECT_ACTIVATION_R, "stop_protection_lock_r": SL_PROTECT_LOCK_R,
@@ -426,7 +426,7 @@ def main():
                        "no_lookahead": "each TF snapshot is filtered to open_time + timeframe <= decision_time; entry candle not used for management; M1 swing pivot requires confirmation before managed candle"},
               "results": {}, "trades": []}
     print(f"Range: {utc_text(start_ts)} -> {utc_text(end_ts)} ({args.days} days)")
-    print(f"Pinned production strategy: {PRODUCTION_COMMIT}")
+    print(f"Variant: baseline_new_tp | entry={BASELINE_COMMIT} | TP={TP_COMMIT}")
     print("Public MEXC OHLCV GET only; no API keys, account calls or order endpoints.")
     for symbol in SYMBOLS:
         print(f"\nFetching {symbol}...")
