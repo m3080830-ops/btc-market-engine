@@ -302,7 +302,12 @@ def simulate_symbol(strategy, symbol, histories, start_ts, end_ts):
         assert all(r["time"] + TF["Min60"] <= decision_time for r in h1c)
         assert all(r["time"] + TF["Min15"] <= decision_time for r in m15c)
         assert all(r["time"] + TF["Day1"] <= decision_time for r in d1c)
-        try:\n            setup = strategy.find_latest_setup(h4c, h1c, m15c, d1c, as_of_ts=decision_time)\n        except TypeError as exc:\n            if "as_of_ts" not in str(exc):\n                raise\n            setup = strategy.find_latest_setup(h4c, h1c, m15c, d1c)
+        try:
+            setup = strategy.find_latest_setup(h4c, h1c, m15c, d1c, as_of_ts=decision_time)
+        except TypeError as exc:
+            if "as_of_ts" not in str(exc):
+                raise
+            setup = strategy.find_latest_setup(h4c, h1c, m15c, d1c)
         if not setup:
             continue
         counters["setups_found"] += 1
