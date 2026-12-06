@@ -7,8 +7,7 @@ orders, stop modifications, repository writes, or deployments.
 
 Decision clock: every M1 boundary. Strategy signals are evaluated only at M15
 boundaries, using H4/H1/M15/D1 candles fully closed by that exact timestamp.
-Entry: next M1 candle open. Position management starts on the following M1
-candle, because the entry candle's high/low was not known at entry time.
+Entry: next M1 candle open. The entry candle is managed only after it closes.
 Trailing: reproduces main.py's 0.5R protection and 0.7R confirmed M1 swing
 trailing; pivots must be confirmed before the managed candle and fit the
 rolling 1,999-closed-M1-candle window used by production's 2,000-candle fetch.
@@ -244,8 +243,8 @@ def simulate_symbol(strategy, symbol, histories, start_ts, end_ts):
         exited_at_boundary = False
         previous_bar_time = decision_time - 60
         # First manage the previous M1 candle, which is fully closed at t.
-        # Strict > is intentional: the entry candle itself is never managed.
-        if position is not None and previous_bar_time > position["entry_time"]:
+        # >= is intentional: the entry candle is managed only after it has fully closed.
+        if position is not None and previous_bar_time >= position["entry_time"]:
             previous_bar = m1_by_time.get(previous_bar_time)
             if previous_bar is None:
                 counters["m1_gaps_during_open_trade"] += 1
