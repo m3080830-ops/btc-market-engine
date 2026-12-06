@@ -1,4 +1,4 @@
-name: M1 no-lookahead backtest
+name: Previous-week M1 no-lookahead backtest
 
 on:
   push:
@@ -36,14 +36,14 @@ jobs:
           print("SANITY_OK")
           PY
 
-      - name: Run 7-day BTC/ETH replay on M1
-        run: python tools/backtest_m1_week.py --days 7 --output backtest_m1_week_output
+      - name: Run previous fixed 7-day BTC/ETH replay on M1
+        run: python tools/backtest_m1_week.py --days 7 --end-utc 2026-11-29T08:00:00Z --output backtest_m1_prev_week_output
 
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: btc-eth-m1-backtest-7d
-          path: backtest_m1_week_output/
+          name: btc-eth-m1-backtest-previous-7d
+          path: backtest_m1_prev_week_output/
           if-no-files-found: warn
           retention-days: 14
