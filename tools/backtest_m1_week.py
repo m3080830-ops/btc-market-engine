@@ -384,13 +384,24 @@ def run_sanity_tests():
 def main():
     parser = argparse.ArgumentParser(description="MEXC BTC/ETH one-week M1 no-lookahead backtest")
     parser.add_argument("--days", type=int, default=7)
+    parser.add_argument("--end-utc", type=str, default=None,
+                        help="Fixed replay end boundary, e.g. 2026-11-29T08:00:00Z")
     parser.add_argument("--output", type=Path, default=Path("backtest_m1_week_output"))
     parser.add_argument("--cache", type=Path, default=Path(".btc_engine_backtest_cache"))
     args = parser.parse_args()
     if not 1 <= args.days <= 30:
         parser.error("--days must be between 1 and 30")
     strategy = load_strategy(args.cache)
-    end_ts = (int(time.time()) // 60) * 60
+    if args.end_utc:
+        try:
+            end_dt = datetime.strptime(args.end_utc, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+            end_ts = int(end_dt.timestamp())
+        except ValueError:
+            parser.error("--end-utc must use YYYY-MM-DDTHH:MM:SSZ")
+        if end_ts % 60:
+            parser.error("--end-utc must be aligned to a full M1 boundary")
+    else:
+        end_ts = (int(time.time()) // 60) * 60
     start_ts = end_ts - args.days * 86400
     m1_start = start_ts - M1_FETCH_LIMIT * 60
     report = {"meta": {"window_start_utc": utc_text(start_ts), "window_end_utc": utc_text(end_ts),
