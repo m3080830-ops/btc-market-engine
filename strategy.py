@@ -515,7 +515,8 @@ def _m15_trigger(
     after_time,
     anchor_low=None,
     anchor_high=None,
-    max_bars=4
+    max_bars=4,
+    trend_mode=True
 ):
     """
     Confirm an H1 reaction with a closed M15 candle.
@@ -560,7 +561,7 @@ def _m15_trigger(
 
         # Do not enter a pure trend setup while M15 is compressed.
         # A valid RANGE -> TREND breakout/retest sequence is the sole exception.
-        if str("TREND") and _m15_trend_consolidation_block(r, i, direction):
+        if trend_mode and _m15_trend_consolidation_block(r, i, direction):
             continue
 
         # A directional PA confirmation is mandatory; an empty signal list
@@ -726,7 +727,7 @@ def _range_signal(h4_rows, h1_rows, m15_rows, rows_are_closed=False):
     if _h1_opposing_reaction_veto(h1, direction):
         return None
     if level is None: return None
-    trigger = _m15_trigger(r15, direction, h1_reaction["signal_time"], anchor_low=level, anchor_high=level, max_bars=4)
+    trigger = _m15_trigger(r15, direction, h1_reaction["signal_time"], anchor_low=level, anchor_high=level, max_bars=4, trend_mode=False)
     if not trigger: return None
     trigger.update({"model":h1_reaction["model"],"h4_bias":h4.get("bias"),"h4_strength":h4.get("strength"),
         "h1_signal_time":h1_reaction["signal_time"],"h1_level":level,"h1_pa":h1_reaction["pa"]})
