@@ -12,13 +12,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Run detailed read-only MEXC replay
         run: python tools/targeted_mexc_replay.py 2>&1 | tee targeted-replay-detailed.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: targeted-mexc-replay-detailed
           path: targeted-replay-detailed.txt
