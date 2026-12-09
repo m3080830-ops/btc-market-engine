@@ -652,7 +652,11 @@ def _m15_trigger(
 
         # Never enter on an exhausted continuation candle. This applies to
         # both same-candle retests and continuation after an earlier retest.
-        if trend_mode and a > 0 and abs(c["close"] - e18[i]) > 0.80 * a:
+        # The approved 0.80 ATR cap applies specifically when this candle
+        # confirms continuation after an earlier H1-zone retest. A same-candle
+        # retest keeps the pre-existing trigger rules unchanged.
+        if (trend_mode and prior_touch and not touches_now and a > 0
+                and abs(c["close"] - e18[i]) > 0.80 * a):
             continue
 
         # Keep the M15 consolidation / breakout-retest protection.
