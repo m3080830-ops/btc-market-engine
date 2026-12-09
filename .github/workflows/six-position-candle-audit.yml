@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Download timestamp-anchored public MEXC Futures candles
@@ -26,7 +26,7 @@ jobs:
       - name: Replay exact strategy signals against downloaded candles
         run: python tools/replay_six_positions.py
       - name: Upload candles, trigger replay and timestamp context
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: six-position-mexc-audit
           path: audit-output/
