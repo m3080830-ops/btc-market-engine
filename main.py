@@ -3768,12 +3768,6 @@ Brak setupów.
 M15
 </button>
 
-<button
-    class="tf"
-    onclick="loadChart('M5')">
-M5
-</button>
-
 </div>
 
 <div class="legend">
@@ -3821,6 +3815,9 @@ r"""
 
 const TAB_KEY =
     "crypto_active_tab_v1";
+
+const OPEN_SETUP_KEY =
+    "btc_open_setup_v6";
 
 const PAGE_Y_KEY =
     "crypto_page_y_v1";
@@ -3936,14 +3933,9 @@ function toggleSetupRow(summary){
             "collapsed"
         )
     ){
-        localStorage.removeItem(
-            "crypto_open_setup_v1"
-        );
+        localStorage.removeItem(OPEN_SETUP_KEY);
     }else{
-        localStorage.setItem(
-            "btc_open_setup_v6",
-            setupTime
-        );
+        localStorage.setItem(OPEN_SETUP_KEY, setupTime);
     }
 }
 
@@ -3951,9 +3943,7 @@ function toggleSetupRow(summary){
 function restoreOpenSetup(){
 
     const saved =
-        localStorage.getItem(
-            "btc_open_setup_v6"
-        );
+        localStorage.getItem(OPEN_SETUP_KEY);
 
     if(!saved){
         return;
@@ -4171,7 +4161,7 @@ async function loadChart(tf){
     );
 
 
-    localStorage.setItem(CHART_TF_KEY, "M15");
+    localStorage.setItem(CHART_TF_KEY, tf === "M5" ? "M5" : "M15");
 
 
     await fetchChart(
