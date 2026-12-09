@@ -159,25 +159,6 @@ def _h4_context(h4_rows, rows_are_closed=False):
     return {"regime": "NEUTRAL", "bias": None, "strength": "NEUTRAL"}
 
 
-def market_context(h1_rows):
-    # Compatibility helper for callers that still ask for a context from H1.
-    # The new decision path is H4 -> H1 -> M15.
-    r = _closed(h1_rows)
-    if len(r) < 120:
-        return {"regime": "RANGE", "direction": None}
-    closes = [x["close"] for x in r]
-    e9 = _ema(closes, 9)
-    e18 = _ema(closes, 18)
-    e50 = _ema(closes, 50)
-    e100 = _ema(closes, 100)
-    i = len(r) - 1
-    if e9[i] > e18[i] > e50[i] > e100[i]:
-        return {"regime": "TREND", "direction": "LONG"}
-    if e9[i] < e18[i] < e50[i] < e100[i]:
-        return {"regime": "TREND", "direction": "SHORT"}
-    return {"regime": "RANGE", "direction": None}
-
-
 def _ema_state(rows):
     closes = [x["close"] for x in rows]
     return (
@@ -438,38 +419,34 @@ def _m15_trigger(
     max_bars=4
 ):
     """
-    M15 is a directional confirmation after the H1 reaction.
+    Confirm an H1 reaction with a closed M15 candle.
 
-    The newest closed M15 candle must close beyond both fast EMAs (EMA9 and
-    EMA18) in the setup direction and remain close to the H1 zone. Wicks alone
-    do not count. A separate same-direction PA pattern is not required, so
-    neutral/small candles remain eligible when the close confirms direction.
-    A clear opposing PA signal still vetoes the trigger.
+    after_time is the H1 candle's opening timestamp. The trigger window starts
+    at that H1 candle's close boundary and contains at most max_bars M15
+    candles. Only candles fully closed by the caller's decision time are used.
     """
-    # Callers pass the already-closed M15 series. Do not apply _closed()
-    # again here: that would silently discard another candle and, more
-    # importantly, allow the search to drift back to an old trigger.
     r = list(m15_rows)
-    if not r:
+    if not r or max_bars <= 0:
         return None
 
-    # A live trigger is valid only on the newest fully closed M15 candle.
-    # Falling back to an earlier candle can replay an expired setup on every
-    # scan; the live executor then rejects it as stale forever.
-    candidates = [r[-1]] if r[-1]["time"] > after_time else []
-
+    h1_close_time = int(after_time) + 3600
+    window_end = h1_close_time + int(max_bars) * 900
+    candidates = [
+        candle for candle in r
+        if h1_close_time <= int(candle["time"]) + 900 <= window_end
+    ]
     if not candidates:
         return None
 
     e9, e18, e50, e100, av = _ema_state(r)
+    index_by_time = {int(candle["time"]): i for i, candle in enumerate(r)}
 
+    # Evaluate chronologically; the first valid confirmation is the signal.
     for c in candidates:
-        i = r.index(c)
+        i = index_by_time[int(c["time"])]
         a = av[i]
         prev = r[:i]
 
-        # Keep the existing H1-zone proximity guard. M15 should not trigger
-        # an entry after price has already moved far away from the setup.
         if anchor_low is not None and anchor_high is not None:
             tolerance = max(a * 0.60, _range(c) * 0.25)
             touches_zone = (
@@ -479,19 +456,19 @@ def _m15_trigger(
             if not touches_zone:
                 continue
 
-        # Require the M15 close to clear both fast averages in the setup
-        # direction. This is a close-based confirmation, not a wick touch.
         if not _m15_fast_ema_confirms(c, direction, e9[i], e18[i]):
             continue
 
-        # Veto only a clear signal in the opposite direction. A separate
-        # same-direction PA pattern is not mandatory after EMA confirmation.
-        opposite = "SHORT" if direction == "LONG" else "LONG"
-        opposing_pa = price_action(c, prev, opposite)
-        if opposing_pa["ok"]:
+        # A directional PA confirmation is mandatory; an empty signal list
+        # must never produce an entry.
+        pa = price_action(c, prev, direction)
+        if not pa["ok"] or not pa["signals"]:
             continue
 
-        pa = price_action(c, prev, direction)
+        opposite = "SHORT" if direction == "LONG" else "LONG"
+        if price_action(c, prev, opposite)["ok"]:
+            continue
+
         return {
             "signal_time": c["time"],
             "direction": direction,
@@ -508,16 +485,18 @@ def _m15_trigger(
 
 
 def _find_h1_setup_before(h1_rows, m15_signal_time, direction, rows_are_closed=False):
-    # Look at the latest closed H1 candle before the M15 trigger and a
-    # small window before it. This prevents a missed H1 reaction when the
-    # M15 trigger arrives later in the hour.
-    source = list(h1_rows) if rows_are_closed else _closed(h1_rows)
-    r = [x for x in source if x["time"] <= m15_signal_time]
+    """
+    Find a recent H1 reaction using only candles fully closed by the M15
+    signal candle's close boundary. rows_are_closed is retained for API
+    compatibility; the timestamp boundary is enforced in both modes.
+    """
+    m15_close_time = int(m15_signal_time) + 900
+    r = _closed_at(h1_rows, 3600, m15_close_time)
     if len(r) < 60:
         return None
 
-    # Search a small recent window, but never reuse a stale H1 reaction if
-    # later closed candles have clearly moved against it.
+    # Search the latest three eligible H1 prefixes, rejecting a reaction
+    # invalidated by a later completed H1 candle.
     for end in range(len(r), max(len(r) - 3, 60), -1):
         prefix = r[:end]
         reaction = _h1_reaction(prefix, direction)
@@ -525,24 +504,25 @@ def _find_h1_setup_before(h1_rows, m15_signal_time, direction, rows_are_closed=F
             continue
 
         reaction_idx = next(
-            (j for j, candle in enumerate(r) if candle["time"] == reaction["signal_time"]),
+            (j for j, candle in enumerate(r)
+             if int(candle["time"]) == int(reaction["signal_time"])),
             None
         )
         if reaction_idx is None:
             continue
 
         later = r[reaction_idx + 1:]
-        # A reaction is still usable if the following H1 candles have not
-        # materially invalidated it. Avoid strict candle-colour requirements.
         invalidated = False
+        atr_values = _atr(r, 14)
+        reaction_atr = atr_values[reaction_idx]
         for candle in later:
             body = _body(candle)
-            rng = _range(candle)
+            candle_range = _range(candle)
             if direction == "SHORT":
                 strong_bullish = (
                     candle["close"] > candle["open"]
-                    and body / rng >= 0.55
-                    and candle["close"] > reaction["level"] + _atr(r, 14)[reaction_idx] * 0.15
+                    and body / candle_range >= 0.55
+                    and candle["close"] > reaction["level"] + reaction_atr * 0.15
                 )
                 if strong_bullish:
                     invalidated = True
@@ -550,8 +530,8 @@ def _find_h1_setup_before(h1_rows, m15_signal_time, direction, rows_are_closed=F
             else:
                 strong_bearish = (
                     candle["close"] < candle["open"]
-                    and body / rng >= 0.55
-                    and candle["close"] < reaction["level"] - _atr(r, 14)[reaction_idx] * 0.15
+                    and body / candle_range >= 0.55
+                    and candle["close"] < reaction["level"] - reaction_atr * 0.15
                 )
                 if strong_bearish:
                     invalidated = True
