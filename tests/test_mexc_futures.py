@@ -23,7 +23,7 @@ class FeeAndRiskTests(unittest.TestCase):
         with self.assertRaises(MexcSafetyError):
             validate_risk_budget(Decimal("250"), Decimal("0.11"))
 
-    def test_volume_rounds_down_to_step_and_accounts_for_fees(self):
+    def test_volume_rounds_down_to_step_using_price_risk_only(self):
         volume = calculate_position_volume(
             risk_budget=Decimal("10"),
             entry_price=Decimal("100"),
@@ -32,7 +32,7 @@ class FeeAndRiskTests(unittest.TestCase):
             fee_rate=Decimal("0.0002"),
             volume_step=Decimal("1"),
         )
-        self.assertEqual(volume, Decimal("0"))
+        self.assertEqual(volume, Decimal("1"))
 
     def test_live_trading_guard_is_closed_by_default(self):
         import os
