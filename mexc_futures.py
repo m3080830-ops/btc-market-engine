@@ -48,10 +48,12 @@ def calculate_position_volume(
     fee_rate: Decimal,
     volume_step: Decimal,
 ) -> Decimal:
-    """Conservative linear-contract sizing, including estimated entry+stop-exit fees.
+    """Size the position from price loss to SL only; fees are separate costs.
 
     contract_size is quote value per contract per 1 unit of price (confirm from
-    MEXC contract metadata before using). This helper does not place orders.
+    MEXC contract metadata before using). fee_rate is retained for API
+    compatibility but deliberately excluded from 1R sizing. This helper
+    does not place orders.
     """
     values = (risk_budget, entry_price, stop_price, contract_size, volume_step)
     if any(v <= 0 for v in values) or fee_rate < 0:
@@ -59,12 +61,10 @@ def calculate_position_volume(
     distance = abs(entry_price - stop_price)
     if distance == 0:
         raise ValueError("entry and stop prices must differ")
-    # Risk per contract = price movement exposure + estimated fees at entry and stop exit.
-    risk_per_contract = distance * contract_size + (
-        (entry_price + stop_price) * contract_size * fee_rate
-    )
+    # 1R is the pure price loss from entry to the initial SL.
+    risk_per_contract = distance * contract_size
     if risk_per_contract <= 0:
-        raise ValueError("invalid risk per contract")
+        raise ValueError("invalid price risk per contract")
     raw_volume = risk_budget / risk_per_contract
     return (raw_volume / volume_step).to_integral_value(rounding=ROUND_DOWN) * volume_step
 
