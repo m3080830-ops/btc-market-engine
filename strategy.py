@@ -170,6 +170,105 @@ def _ema_state(rows):
     )
 
 
+def _m15_consolidation_state(rows, end_index=None):
+    """
+    Classify the eight fully closed M15 candles ending at end_index.
+    Strict: compact range AND nearly flat EMA50.
+    Loose: compact range only, used to identify a broader compression zone.
+    """
+    if end_index is None:
+        end_index = len(rows) - 1
+    if end_index < 7 or end_index >= len(rows):
+        return {"strict": False, "loose": False}
+
+    window = rows[end_index - 7:end_index + 1]
+    atr_values = _atr(rows[:end_index + 1], 14)
+    atr14 = atr_values[-1]
+    if atr14 <= 0:
+        return {"strict": False, "loose": False}
+
+    closes = [row["close"] for row in rows[:end_index + 1]]
+    ema50 = _ema(closes, 50)
+    compact_range = max(row["high"] for row in window) - min(
+        row["low"] for row in window
+    )
+    ema_flat = abs(ema50[-1] - ema50[-5]) <= 0.15 * atr14
+
+    return {
+        "strict": compact_range <= 2.5 * atr14 and ema_flat,
+        "loose": compact_range <= 3.0 * atr14,
+        "range_high": max(row["high"] for row in window),
+        "range_low": min(row["low"] for row in window),
+        "atr14": atr14,
+        "ema50": ema50[-1],
+    }
+
+
+def _m15_range_to_trend_confirmed(rows, signal_index, direction, state):
+    """
+    Confirm RANGE -> TREND only when a prior closed candle broke the
+    compression boundary and the signal candle retested that boundary,
+    then closed beyond the fast EMAs with directional price action.
+    """
+    if signal_index < 9 or not state.get("range_high") or not state.get("range_low"):
+        return False
+
+    # The consolidation window is the eight candles immediately before the
+    # breakout/retest sequence; use only data available before the signal.
+    base = rows[signal_index - 9:signal_index - 1]
+    if len(base) != 8:
+        return False
+    range_high = max(row["high"] for row in base)
+    range_low = min(row["low"] for row in base)
+    atr_values = _atr(rows[:signal_index], 14)
+    atr14 = atr_values[-1] if atr_values else 0
+    if atr14 <= 0:
+        return False
+
+    breakout = None
+    for j in range(signal_index - 1, signal_index - 5, -1):
+        if j < 0:
+            continue
+        candle = rows[j]
+        if direction == "LONG" and candle["close"] > range_high:
+            breakout = range_high
+            break
+        if direction == "SHORT" and candle["close"] < range_low:
+            breakout = range_low
+            break
+    if breakout is None:
+        return False
+
+    signal = rows[signal_index]
+    tolerance = max(atr14 * 0.25, _range(signal) * 0.15)
+    if direction == "LONG":
+        retested = signal["low"] <= breakout + tolerance
+        held = signal["close"] > breakout
+    else:
+        retested = signal["high"] >= breakout - tolerance
+        held = signal["close"] < breakout
+    if not (retested and held):
+        return False
+
+    closes = [row["close"] for row in rows[:signal_index + 1]]
+    e9, e18 = _ema(closes, 9), _ema(closes, 18)
+    if not _m15_fast_ema_confirms(signal, direction, e9[-1], e18[-1]):
+        return False
+    return price_action(signal, rows[:signal_index], direction)["ok"]
+
+
+def _m15_trend_consolidation_block(rows, signal_index, direction):
+    """
+    Block trend entries inside strict M15 compression unless a breakout,
+    retest and directional close confirm a RANGE -> TREND transition.
+    The loose range flag is retained for range/transition diagnostics.
+    """
+    state = _m15_consolidation_state(rows, signal_index)
+    if not state["strict"]:
+        return False
+    return not _m15_range_to_trend_confirmed(rows, signal_index, direction, state)
+
+
 def _m15_fast_ema_confirms(candle, direction, ema9_value, ema18_value):
     """
     Require a completed M15 close beyond BOTH fast EMAs in trade direction.
@@ -459,6 +558,11 @@ def _m15_trigger(
         if not _m15_fast_ema_confirms(c, direction, e9[i], e18[i]):
             continue
 
+        # Do not enter a pure trend setup while M15 is compressed.
+        # A valid RANGE -> TREND breakout/retest sequence is the sole exception.
+        if str("TREND") and _m15_trend_consolidation_block(r, i, direction):
+            continue
+
         # A directional PA confirmation is mandatory; an empty signal list
         # must never produce an entry.
         pa = price_action(c, prev, direction)
@@ -711,30 +815,41 @@ def find_historical_setups(h4_rows, h1_rows, m15_rows, d1_rows=None):
         if last_signal is not None and i-last_signal<COOLDOWN_CANDLES: continue
         out.append(signal); last_signal=i
     return out
-def choose_structural_sl(h1_rows, m15_rows, setup):
+def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None):
     """
-    Structural SL must sit behind a meaningful level, not a tiny micro-swing.
+    Choose a structural SL behind a confirmed level and enforce a minimum
+    distance of 0.5% for both BTC and ETH. Unknown symbols retain the
+    existing ATR/structure threshold for backwards compatibility.
+    """
+    direction = str(setup.get("direction", "")).upper()
+    if direction not in ("LONG", "SHORT"):
+        return None
 
-    Important: this only affects NEW setups. Existing/open trades keep the
-    SL already stored in the database, so changing the rule cannot rewrite
-    or invalidate historical trades.
-    """
-    direction = setup["direction"]
-    signal_time = setup["signal_time"]
-    m15 = [x for x in _closed(m15_rows) if x["time"] <= signal_time]
+    try:
+        price = float(setup["price"])
+        signal_time = int(setup["signal_time"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if price <= 0:
+        return None
+
+    symbol_name = str(symbol or "").upper()
+    if "BTC" in symbol_name or "ETH" in symbol_name:
+        percent_distance = 0.005 * price
+    else:
+        percent_distance = 0.0
+
+    m15 = [
+        row for row in _closed(m15_rows)
+        if int(row["time"]) <= signal_time
+    ]
     if len(m15) < 20:
         return None
 
-    av = _atr(m15, 14)[-1]
+    atr_values = _atr(m15, 14)
+    av = atr_values[-1]
     signal = m15[-1]
-    signal_range = _range(signal)
-
-    # Minimum room is volatility/structure based. This prevents an SL from
-    # being only a few ticks behind a nearby micro swing.
-    min_distance = max(
-        av * 0.80,
-        signal_range * 1.25
-    )
+    min_distance = max(av * 0.80, _range(signal) * 1.25, percent_distance)
     buffer = av * 0.15
 
     supports, resistances = _swing_levels(m15, 80)
@@ -742,56 +857,33 @@ def choose_structural_sl(h1_rows, m15_rows, setup):
 
     if direction == "LONG":
         for level in supports:
-            if level < setup["price"]:
-                sl = level - buffer
-                if setup["price"] - sl >= min_distance:
-                    candidates.append(sl)
+            if level < price:
+                candidate = level - buffer
+                if price - candidate >= min_distance:
+                    candidates.append(candidate)
 
-        if setup.get("h1_level") is not None and setup["h1_level"] < setup["price"]:
-            sl = setup["h1_level"] - buffer
-            if setup["price"] - sl >= min_distance:
-                candidates.append(sl)
+        for level in (setup.get("h1_level"), setup.get("level")):
+            if level is not None and float(level) < price:
+                candidate = float(level) - buffer
+                if price - candidate >= min_distance:
+                    candidates.append(candidate)
 
-        if setup.get("level") is not None and setup["level"] < setup["price"]:
-            sl = setup["level"] - buffer
-            if setup["price"] - sl >= min_distance:
-                candidates.append(sl)
-
-        # If the nearest structural level is too close, use a wider recent
-        # structure rather than throwing away the setup immediately.
-        if not candidates:
-            wider = min(
-                x["low"] for x in m15[-12:]
-            ) - buffer
-            candidates.append(wider)
-
-        # Prefer the tightest SL that is still structurally meaningful.
-        return max(candidates)
+        # No synthetic fallback: without a valid structural level, reject.
+        return max(candidates) if candidates else None
 
     for level in resistances:
-        if level > setup["price"]:
-            sl = level + buffer
-            if sl - setup["price"] >= min_distance:
-                candidates.append(sl)
+        if level > price:
+            candidate = level + buffer
+            if candidate - price >= min_distance:
+                candidates.append(candidate)
 
-    if setup.get("h1_level") is not None and setup["h1_level"] > setup["price"]:
-        sl = setup["h1_level"] + buffer
-        if sl - setup["price"] >= min_distance:
-            candidates.append(sl)
+    for level in (setup.get("h1_level"), setup.get("level")):
+        if level is not None and float(level) > price:
+            candidate = float(level) + buffer
+            if candidate - price >= min_distance:
+                candidates.append(candidate)
 
-    if setup.get("level") is not None and setup["level"] > setup["price"]:
-        sl = setup["level"] + buffer
-        if sl - setup["price"] >= min_distance:
-            candidates.append(sl)
-
-    if not candidates:
-        wider = max(
-            x["high"] for x in m15[-12:]
-        ) + buffer
-        candidates.append(wider)
-
-    # Prefer the tightest structurally valid SL.
-    return min(candidates)
+    return min(candidates) if candidates else None
 
 
 def planned_trade(h1_rows, m15_rows, setup, entry_price, sl):
