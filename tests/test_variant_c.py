@@ -76,7 +76,7 @@ class VariantCTests(unittest.TestCase):
         )), patch.object(strategy, "price_action", return_value={
             "ok": True, "signals": ["test"]
         }):
-            reaction = strategy._find_h1_setup_before(rows, 1000, "LONG")
+            reaction = strategy._find_h1_setup_before(rows, 2760, "LONG")
         self.assertIsNotNone(reaction)
         self.assertEqual(reaction["signal_time"], 60)
 
@@ -108,20 +108,20 @@ class VariantCTests(unittest.TestCase):
     def test_m15_trigger_uses_only_latest_window_and_prefers_newest(self):
         rows = [
             {"time": t, "open": 100.0, "high": 102.0, "low": 98.0, "close": 101.0}
-            for t in (100, 200, 300, 400, 500, 600)
+            for t in (0, 3600, 4500, 5400, 6300, 7200)
         ]
         with patch.object(strategy, "_ema_state", return_value=(
             [102.0] * 6, [102.0] * 6, [102.0] * 6, [102.0] * 6, [1.0] * 6
         )), patch.object(strategy, "price_action", side_effect=lambda candle, prev, direction: {
             "ok": direction == "SHORT", "signals": []
         }):
-            trigger = strategy._m15_trigger(rows, "SHORT", 50, max_bars=4)
-        self.assertEqual(trigger["signal_time"], 600)
+            trigger = strategy._m15_trigger(rows, "SHORT", 0, max_bars=4)
+        self.assertEqual(trigger["signal_time"], 6300)
 
     def test_m15_trigger_does_not_fall_back_to_previous_closed_candle(self):
         rows = [
             {"time": t, "open": 100.0, "high": 102.0, "low": 98.0, "close": 101.0}
-            for t in (100, 200, 300, 400, 500, 600)
+            for t in (0, 3600, 4500, 5400, 6300, 7200)
         ]
 
         def previous_triggers_but_latest_is_opposed(candle, prev, direction):
@@ -138,13 +138,13 @@ class VariantCTests(unittest.TestCase):
         with patch.object(strategy, "_ema_state", return_value=(
             [102.0] * 6, [102.0] * 6, [102.0] * 6, [102.0] * 6, [1.0] * 6
         )), patch.object(strategy, "price_action", side_effect=previous_triggers_but_latest_is_opposed):
-            trigger = strategy._m15_trigger(rows, "SHORT", 50, max_bars=4)
+            trigger = strategy._m15_trigger(rows, "SHORT", 0, max_bars=4)
         self.assertIsNone(trigger)
 
     def test_m15_trigger_does_not_reuse_old_candles_outside_window(self):
         rows = [
             {"time": t, "open": 100.0, "high": 102.0, "low": 98.0, "close": 101.0}
-            for t in (100, 200, 300, 400, 500, 600)
+            for t in (0, 3600, 4500, 5400, 6300, 7200)
         ]
         with patch.object(strategy, "_ema_state", return_value=(
             [102.0] * 6, [102.0] * 6, [102.0] * 6, [102.0] * 6, [1.0] * 6

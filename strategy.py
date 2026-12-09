@@ -574,8 +574,8 @@ def _m15_trigger(
     e9, e18, e50, e100, av = _ema_state(r)
     index_by_time = {int(candle["time"]): i for i, candle in enumerate(r)}
 
-    # Evaluate chronologically; the first valid confirmation is the signal.
-    for c in candidates:
+    # Live execution prefers the freshest qualifying candle in the allowed window.
+    for c in reversed(candidates):
         i = index_by_time[int(c["time"])]
         a = av[i]
         prev = r[:i]
@@ -592,27 +592,26 @@ def _m15_trigger(
         if not _m15_fast_ema_confirms(c, direction, e9[i], e18[i]):
             continue
 
-        # Do not enter a pure trend setup while M15 is compressed.
-        # A valid RANGE -> TREND breakout/retest sequence is the sole exception.
+        # Keep the M15 consolidation / breakout-retest protection.
         if trend_mode and _m15_trend_consolidation_block(r, i, direction):
             continue
 
-        # A directional PA confirmation is mandatory; an empty signal list
-        # must never produce an entry.
+        # EMA confirmation is sufficient. PA is optional in the trade
+        # direction, but a confirmed opposite PA vetoes this fresh candle.
         pa = price_action(c, prev, direction)
-        if not pa["ok"] or not pa["signals"]:
-            continue
-
         opposite = "SHORT" if direction == "LONG" else "LONG"
-        if price_action(c, prev, opposite)["ok"]:
-            continue
+        opposite_pa = price_action(c, prev, opposite)
+        if opposite_pa["ok"] and opposite_pa["signals"]:
+            # Do not fall back to an older trigger after a fresh opposing
+            # reaction; that would execute on a stale signal.
+            return None
 
         return {
             "signal_time": c["time"],
             "direction": direction,
             "price": c["close"],
             "model": "TREND_H4_H1_M15" if direction else "M15_TRIGGER",
-            "pa": pa["signals"],
+            "pa": pa.get("signals", []),
             "ema9": e9[i],
             "ema18": e18[i],
             "ema50": e50[i],
