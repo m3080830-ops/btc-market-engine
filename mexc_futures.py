@@ -15,6 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from decimal import Decimal, ROUND_DOWN
+
 from typing import Any
 
 
@@ -22,6 +23,9 @@ BASE_URL = "https://api.mexc.com"
 SUPPORTED_SYMBOLS = frozenset({"BTC_USDT", "ETH_USDT"})
 ASSUMED_TAKER_FEE = Decimal("0.0002")  # temporary assumption from user's app screenshot
 ASSUMED_MAKER_FEE = Decimal("0")
+PRIVATE_RECV_WINDOW_MS = "10000"
+GET_RETRY_ATTEMPTS = 2
+GET_RETRY_DELAY_SECONDS = 0.75
 MAX_RISK_FRACTION = Decimal("0.10")
 
 
@@ -87,6 +91,7 @@ class MexcFuturesReadOnlyClient:
         ).hexdigest()
 
     def get_private(self, path: str, params: dict[str, str] | None = None) -> Any:
+        """Signed, read-only GET. Retry transient transport errors once only."""
         params = {k: str(v) for k, v in (params or {}).items() if v is not None}
         canonical = "&".join(f"{k}={params[k]}" for k in sorted(params))
         timestamp = str(int(time.time() * 1000))
@@ -97,41 +102,44 @@ class MexcFuturesReadOnlyClient:
             "ApiKey": self.access_key,
             "Request-Time": timestamp,
             "Signature": signature,
+            "Recv-Window": PRIVATE_RECV_WINDOW_MS,
             "Content-Type": "application/json",
             "Accept": "application/json",
         })
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-        except urllib.error.URLError as exc:
-            # Include the low-level network cause, never request headers/signatures.
-            reason = getattr(exc, "reason", None)
-            if reason is None:
-                reason = exc
-            reason_type = type(reason).__name__
-            reason_text = " ".join(str(reason).replace("\r", " ").replace("\n", " ").split())
-            for secret in (self.access_key, self.secret_key):
-                if secret:
-                    reason_text = reason_text.replace(secret, "[redacted]")
-            reason_text = re.sub(
-                r'(?i)(api[_-]?key|secret(?:[_-]?key)?|signature|sign|token|authorization)'
-                r'(["\']?\s*[:=]\s*["\']?)[^,\s"\'&}]+',
-                r'\1\2[redacted]',
-                reason_text,
-            )
-            errno = getattr(reason, "errno", getattr(exc, "errno", None))
-            errno_part = f" errno={errno}" if isinstance(errno, int) else ""
-            reason_text = reason_text[:160] or "no-details"
-            raise MexcAPIError(
-                f"MEXC private GET {path} transport failure "
-                f"({type(exc).__name__} reason_type={reason_type}{errno_part} "
-                f"reason={reason_text})"
-            ) from None
-        except Exception as exc:
-            # Do not include request headers, signature or secret in errors/logs.
-            raise MexcAPIError(
-                f"MEXC private GET {path} failed ({type(exc).__name__})"
-            ) from None
+        payload = None
+        for attempt in range(1, GET_RETRY_ATTEMPTS + 1):
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+                break
+            except urllib.error.HTTPError as exc:
+                # An HTTP response is definitive; do not retry an API rejection.
+                raise MexcAPIError(
+                    f"MEXC private GET {path} HTTP failure (status={exc.code})"
+                ) from None
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                if attempt >= GET_RETRY_ATTEMPTS:
+                    reason = getattr(exc, "reason", None) or exc
+                    reason_type = type(reason).__name__
+                    reason_text = " ".join(
+                        str(reason).replace("\\r", " ").replace("\\n", " ").split()
+                    )
+                    for secret in (self.access_key, self.secret_key):
+                        if secret:
+                            reason_text = reason_text.replace(secret, "[redacted]")
+                    errno = getattr(reason, "errno", getattr(exc, "errno", None))
+                    errno_part = f" errno={errno}" if isinstance(errno, int) else ""
+                    reason_text = reason_text[:160] or "no-details"
+                    raise MexcAPIError(
+                        f"MEXC private GET {path} transport failure "
+                        f"({type(exc).__name__} reason_type={reason_type}{errno_part} "
+                        f"reason={reason_text})"
+                    ) from None
+                time.sleep(GET_RETRY_DELAY_SECONDS)
+            except Exception as exc:
+                raise MexcAPIError(
+                    f"MEXC private GET {path} failed ({type(exc).__name__})"
+                ) from None
         if not isinstance(payload, dict) or payload.get("success") is not True:
             code = payload.get("code") if isinstance(payload, dict) else "invalid-response"
             raise MexcAPIError(f"MEXC rejected read-only request (code={code})")
