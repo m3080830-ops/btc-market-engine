@@ -13,10 +13,10 @@ jobs:
       START_UTC: "2026-11-10T00:00:00+00:00"
       END_UTC: "2026-11-24T00:00:00+00:00"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Load exact Nov 23 baseline strategy
@@ -25,7 +25,7 @@ jobs:
         run: python -m py_compile strategy.py backtest-input/strategy_nov23.py tools/historical_sync_compare.py
       - name: Run baseline and synchronized replay
         run: python tools/historical_sync_compare.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: h1-m15-sync-backtest-${{ github.run_id }}
           path: backtest-output/
