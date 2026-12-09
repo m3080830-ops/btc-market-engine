@@ -51,6 +51,27 @@ def _atr(rows, period=14):
     return out
 
 
+def _normalize_timestamp(value):
+    """Normalize MEXC timestamps to Unix seconds (accept seconds or milliseconds)."""
+    ts = int(value)
+    while abs(ts) >= 100_000_000_000:
+        ts //= 1000
+    return ts
+
+
+def _normalize_rows(rows):
+    """Copy candles and normalize their time field without mutating caller data."""
+    if not rows:
+        return []
+    normalized = []
+    for row in rows:
+        candle = dict(row)
+        if "time" in candle:
+            candle["time"] = _normalize_timestamp(candle["time"])
+        normalized.append(candle)
+    return normalized
+
+
 def _closed(rows):
     return rows[:-1] if len(rows) > 1 else []
 
@@ -59,8 +80,9 @@ def _closed_at(rows, timeframe_seconds, as_of_ts):
     """Select only candles whose full interval has elapsed by as_of_ts."""
     if not rows or as_of_ts is None:
         return []
-    cutoff, step = int(as_of_ts), int(timeframe_seconds)
-    return [row for row in rows if int(row["time"]) + step <= cutoff]
+    cutoff, step = _normalize_timestamp(as_of_ts), int(timeframe_seconds)
+    normalized = _normalize_rows(rows)
+    return [row for row in normalized if int(row["time"]) + step <= cutoff]
 
 
 def _body(c):
@@ -84,7 +106,8 @@ def _context_at(rows, ts):
     # Return candles up to the signal time. The timeframe-specific
     # context functions apply _closed() themselves, so we do not remove
     # the last candle here (avoids dropping two candles in history mode).
-    return [x for x in rows if x["time"] <= ts]
+    cutoff = _normalize_timestamp(ts)
+    return [x for x in _normalize_rows(rows) if x["time"] <= cutoff]
 
 
 def _h4_context(h4_rows, rows_are_closed=False):
@@ -429,7 +452,7 @@ def _h1_reaction(h1_rows, direction):
 
 
 
-def _h1_opposing_reaction_veto(h1_rows, direction):
+def _h1_counter_reaction_veto(h1_rows, direction):
     """
     Symmetric H1 protection using the latest fully closed candle only.
     SHORT is vetoed by a strong recovery from the low (buyers defended it).
@@ -453,9 +476,19 @@ def _h1_opposing_reaction_veto(h1_rows, direction):
     return upper_wick >= max(body * 1.2, rng * 0.35) and rejected_from_high
 
 
+def _h1_opposing_reaction_veto(h1_rows, direction):
+    """Backward-compatible alias; vetoes bullish reaction for SHORT and bearish for LONG."""
+    return _h1_counter_reaction_veto(h1_rows, direction)
+
+
 def _h1_bullish_reaction_veto(h1_rows):
-    # Backwards-compatible wrapper for existing SHORT-specific tests.
-    return _h1_opposing_reaction_veto(h1_rows, "SHORT")
+    """SHORT-only compatibility wrapper: veto a bullish defence from the low."""
+    return _h1_counter_reaction_veto(h1_rows, "SHORT")
+
+
+def _h1_bearish_reaction_veto(h1_rows):
+    """LONG-only wrapper: veto a bearish rejection from the high."""
+    return _h1_counter_reaction_veto(h1_rows, "LONG")
 
 
 def _h1_range_reaction(h1_rows):
@@ -687,7 +720,7 @@ def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None, rows_are_closed=Fals
     # lower-wick buyer defence blocks SHORT; upper-wick seller rejection blocks LONG.
     # Never inspect the still-forming H1 candle.
     h1_closed = list(h1_rows) if rows_are_closed else _closed(h1_rows)
-    if _h1_opposing_reaction_veto(h1_closed, direction):
+    if _h1_counter_reaction_veto(h1_closed, direction):
         return None
     r15 = list(m15_rows) if rows_are_closed else _closed(m15_rows)
     if len(r15) < 110:
@@ -724,7 +757,7 @@ def _range_signal(h4_rows, h1_rows, m15_rows, rows_are_closed=False):
     h1_reaction = _h1_range_reaction(h1)
     if not h1_reaction: return None
     direction, level = h1_reaction["direction"], h1_reaction.get("level")
-    if _h1_opposing_reaction_veto(h1, direction):
+    if _h1_counter_reaction_veto(h1, direction):
         return None
     if level is None: return None
     trigger = _m15_trigger(r15, direction, h1_reaction["signal_time"], anchor_low=level, anchor_high=level, max_bars=4, trend_mode=False)
@@ -783,7 +816,10 @@ def _variant_c_allows(signal, closed_m15_rows):
 def find_latest_setup(h4_rows, h1_rows, m15_rows, d1_rows=None, as_of_ts=None):
     """Evaluate the latest M15 trigger at an explicit close boundary."""
     if not m15_rows: return None
+    h4_rows, h1_rows = _normalize_rows(h4_rows), _normalize_rows(h1_rows)
+    m15_rows, d1_rows = _normalize_rows(m15_rows), _normalize_rows(d1_rows or [])
     if as_of_ts is None: as_of_ts = int(m15_rows[-1]["time"])
+    else: as_of_ts = _normalize_timestamp(as_of_ts)
     h4c = _closed_at(h4_rows, 14400, as_of_ts)
     h1c = _closed_at(h1_rows, 3600, as_of_ts)
     m15c = _closed_at(m15_rows, 900, as_of_ts)
@@ -796,6 +832,8 @@ def find_latest_setup(h4_rows, h1_rows, m15_rows, d1_rows=None, as_of_ts=None):
 
 def find_historical_setups(h4_rows, h1_rows, m15_rows, d1_rows=None):
     """Chronological replay using only candles fully closed at each M15 boundary."""
+    h4_rows, h1_rows = _normalize_rows(h4_rows), _normalize_rows(h1_rows)
+    m15_rows, d1_rows = _normalize_rows(m15_rows), _normalize_rows(d1_rows or [])
     if len(m15_rows) < 121: return []
     out, last_signal = [], None
     for i in range(119, len(m15_rows)-1):
@@ -901,7 +939,8 @@ def planned_trade(h1_rows, m15_rows, setup, entry_price, sl):
     direction = str(setup.get("direction", "")).upper()
     if direction not in ("LONG", "SHORT"):
         return None
-    signal_time = int(setup["signal_time"])
+    signal_time = _normalize_timestamp(setup["signal_time"])
+    h1_rows, m15_rows = _normalize_rows(h1_rows), _normalize_rows(m15_rows)
     decision_time = signal_time + 900
     entry_price, sl = float(entry_price), float(sl)
     risk = abs(entry_price - sl)
@@ -947,8 +986,11 @@ def build_entry(setup, m15_rows):
     the close itself is a valid entry reference. Otherwise use the next M15
     candle open as before. Live execution still uses the executable market quote.
     """
-    signal_time = int(setup["signal_time"])
+    signal_time = _normalize_timestamp(setup["signal_time"])
+    m15_rows = _normalize_rows(m15_rows)
     h1_signal_time = setup.get("h1_signal_time")
+    if h1_signal_time is not None:
+        h1_signal_time = _normalize_timestamp(h1_signal_time)
     if h1_signal_time is not None:
         h1_close_time = int(h1_signal_time) + 3600
         m15_close_time = signal_time + 900
