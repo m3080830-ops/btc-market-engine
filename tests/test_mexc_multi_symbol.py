@@ -139,7 +139,7 @@ class MultiSymbolLiveTests(unittest.TestCase):
                 self.assertFalse(adapter.maybe_open(*args))
                 contract.assert_called_once()
 
-    def test_btc_adapter_blocks_below_0_4_percent_before_contract_or_order(self):
+    def test_btc_adapter_blocks_below_half_percent_before_contract_or_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             adapter = self._adapter(os.path.join(tmp, "btc-live.sqlite3"), symbol="BTC_USDT")
             args = self._setup_and_entry(80000, 79700, symbol="BTC_USDT", target_price=80300)
@@ -154,10 +154,10 @@ class MultiSymbolLiveTests(unittest.TestCase):
                 contract.assert_not_called()
                 request.assert_not_called()
 
-    def test_btc_adapter_allows_exact_0_4_percent_to_reach_contract_preflight(self):
+    def test_btc_adapter_allows_exact_half_percent_to_reach_contract_preflight(self):
         with tempfile.TemporaryDirectory() as tmp:
             adapter = self._adapter(os.path.join(tmp, "btc-live.sqlite3"), symbol="BTC_USDT")
-            args = self._setup_and_entry(80000, 79680, symbol="BTC_USDT", target_price=80320)
+            args = self._setup_and_entry(80000, 79600, symbol="BTC_USDT", target_price=80400)
             with patch.object(adapter, "_positions", return_value=[]), \
                  patch.object(adapter, "_position_mode", return_value=1), \
                  patch.object(adapter, "_usdt_available", return_value=10.0), \
