@@ -7,7 +7,9 @@ from mexc_futures_live import MexcFuturesLive
 class MetadataCacheTests(unittest.TestCase):
     def test_reuses_metadata_until_ttl_expires(self):
         adapter = MexcFuturesLive.__new__(MexcFuturesLive)
+        adapter.symbol = "BTC_USDT"
         adapter._metadata_cache = {}
+        adapter._log = lambda *args, **kwargs: None
         calls = []
 
         def loader():
