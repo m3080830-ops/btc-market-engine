@@ -158,5 +158,44 @@ class VariantCTests(unittest.TestCase):
         self.assertIsNone(trigger)
 
 
+
+class M15CompressionBreakoutTests(unittest.TestCase):
+    @staticmethod
+    def rows_for_short(close=98.8):
+        rows = [
+            {"time": i * 900, "open": 100.0, "high": 101.0,
+             "low": 99.0, "close": 100.0}
+            for i in range(20)
+        ]
+        rows[-1] = {
+            "time": 19 * 900, "open": 100.0, "high": 100.1,
+            "low": close - 0.3, "close": close
+        }
+        return rows
+
+    def test_signal_candle_breakout_allowed_without_prior_breakout_retest(self):
+        rows = self.rows_for_short()
+        state = {"range_high": 101.0, "range_low": 99.0}
+        self.assertTrue(
+            strategy._m15_range_to_trend_confirmed(rows, 19, "SHORT", state)
+        )
+
+    def test_signal_candle_breakout_rejected_when_too_extended_from_ema18(self):
+        rows = self.rows_for_short(close=95.0)
+        state = {"range_high": 101.0, "range_low": 99.0}
+        self.assertFalse(
+            strategy._m15_range_to_trend_confirmed(rows, 19, "SHORT", state)
+        )
+
+    def test_signal_candle_breakout_requires_fast_ema_close(self):
+        rows = self.rows_for_short(close=98.8)
+        # Force fast EMAs below the close so a SHORT has not cleared both.
+        with patch.object(strategy, "_ema", side_effect=lambda values, period: [100.0] * len(values)):
+            state = {"range_high": 101.0, "range_low": 99.0}
+            self.assertFalse(
+                strategy._m15_range_to_trend_confirmed(rows, 19, "SHORT", state)
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
