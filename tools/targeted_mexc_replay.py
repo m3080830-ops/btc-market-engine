@@ -31,6 +31,14 @@ def diagnostic(symbol, m15_open, direction_hint=None):
     h1c=s._closed_at(h1,3600,decision); m15c=s._closed_at(m15,900,decision)
     print("\n"+"="*78)
     print(f"{symbol} M15 {m15_open} UTC; decision={datetime.fromtimestamp(decision,timezone.utc).isoformat()}")
+    h1_mark = target - (target % 3600)
+    requested_h1 = next((x for x in h1 if x["time"] == h1_mark), None)
+    if requested_h1:
+        print("Requested H1 candle (not necessarily closed at M15 decision):",
+              {k: requested_h1[k] for k in ("time","open","high","low","close")})
+        print("Requested H1 candle closed by M15 decision:", requested_h1["time"] + 3600 <= decision)
+    else:
+        print("Requested H1 candle: unavailable in returned MEXC history")
     print(f"closed counts D1={len(d1c)} H4={len(h4c)} H1={len(h1c)} M15={len(m15c)}")
     if len(m15c)<120: print("BLOCK: insufficient M15 history"); return
     h4ctx=s._h4_context(h4c,rows_are_closed=True)
@@ -85,9 +93,7 @@ def diagnostic(symbol, m15_open, direction_hint=None):
 
 for sym,when in [
  ("BTC_USDT","2026-11-25 00:30"),
- ("BTC_USDT","2026-11-25 00:30"),
  ("ETH_USDT","2026-12-03 05:30"),
- ("BTC_USDT","2026-12-03 05:30"),
 ]:
     try: diagnostic(sym,when)
     except Exception as e: print(f"ERROR {sym} {when}: {type(e).__name__}: {e}")
