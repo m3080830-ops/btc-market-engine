@@ -22,15 +22,15 @@ jobs:
       START_UTC: ${{ inputs.start_utc || '2026-11-10T00:00:00+00:00' }}
       END_UTC: ${{ inputs.end_utc || '2026-11-24T00:00:00+00:00' }}
     steps:
-      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5\n        with:\n          fetch-depth: 0
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Load exact Nov 23 baseline strategy
         run: mkdir -p backtest-input && git show 23196f23b665ddd23cfed1da90be89f643d35dc4:strategy.py > strategy.py && cp strategy.py backtest-input/strategy_nov23.py
       - name: Run isolated SL buffer comparison
         run: python tools/historical_sl_buffer_compare.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: btc-market-engine-sl-buffer-${{ github.run_id }}
           path: backtest-output/
