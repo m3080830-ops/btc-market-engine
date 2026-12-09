@@ -119,3 +119,5 @@ for sym,when,tf in [
 ]:
     try: report(sym,when,tf)
     except Exception as e: print(f"ERROR {sym} {when} {tf}: {type(e).__name__}: {e}")
+
+# Detailed replay diagnostics include per-candidate filter decisions.
