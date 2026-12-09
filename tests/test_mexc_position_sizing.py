@@ -50,17 +50,17 @@ class PositionSizingTests(unittest.TestCase):
         result = self.make_sizing(0.10)
         self.assertLessEqual(result["estimated_total_risk_usdt"], 1.0)
         self.assertAlmostEqual(result["estimated_total_risk_usdt"], result["estimated_price_loss_usdt"], places=8)
-        self.assertEqual(result["estimated_round_trip_fees_usdt"], 0.0)
-        self.assertEqual(result["estimated_slippage_buffer_usdt"], 0.0)
-        self.assertEqual(result["estimated_entry_fee_usdt"], 0.0)
+        # Trading 1R is price loss to the initial SL only. Execution costs
+        # remain visible as separate estimates and must not inflate 1R.
+        self.assertGreater(result["estimated_round_trip_fees_usdt"], 0.0)
+        self.assertGreater(result["estimated_slippage_buffer_usdt"], 0.0)
+        self.assertGreater(result["estimated_entry_fee_usdt"], 0.0)
 
     def test_margin_budget_keeps_at_least_twenty_percent_free_without_fee_adjustment(self):
         result = self.make_sizing(0.10)
-        committed = (
-            result["estimated_initial_margin_usdt"]
-            + result["estimated_entry_fee_usdt"]
-        )
-        self.assertLessEqual(committed, 8.0)
+        # Fees are reported separately; the initial-margin cap is checked
+        # against margin alone, not used to silently resize the 1R volume.
+        self.assertLessEqual(result["estimated_initial_margin_usdt"], 8.0)
         self.assertGreaterEqual(result["reserve_after_entry_usdt"], 2.0)
 
     def test_risk_tier_volume_limit_is_enforced(self):
