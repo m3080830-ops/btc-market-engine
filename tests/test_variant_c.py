@@ -190,7 +190,7 @@ class M15CompressionBreakoutTests(unittest.TestCase):
     def test_signal_candle_breakout_requires_fast_ema_close(self):
         rows = self.rows_for_short(close=98.8)
         # Force fast EMAs below the close so a SHORT has not cleared both.
-        with patch.object(strategy, "_ema", side_effect=lambda values, period: [100.0] * len(values)):
+        with patch.object(strategy, "_ema", side_effect=lambda values, period: [98.0] * len(values)):
             state = {"range_high": 101.0, "range_low": 99.0}
             self.assertFalse(
                 strategy._m15_range_to_trend_confirmed(rows, 19, "SHORT", state)
