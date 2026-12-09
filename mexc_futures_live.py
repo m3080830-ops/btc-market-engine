@@ -199,7 +199,7 @@ def calculate_position_sizing(
     matching_tiers.sort(key=lambda item: item[0])
     if not matching_tiers:
         raise MexcLiveError(
-            "MEXC returned no valid BTC risk tier with maintenance margin (MMR)"
+            "MEXC returned no valid {symbol} risk tier with maintenance margin (MMR)"
         )
 
     stop_gap = abs(entry_price - stop_price)
@@ -747,7 +747,7 @@ class MexcFuturesLive:
                 return [rows]
         if isinstance(data, list):
             return data
-        raise MexcLiveError("MEXC BTC_USDT risk limits are unavailable")
+        raise MexcLiveError(f"MEXC {self.symbol} risk limits are unavailable")
 
     def _leverage_info(self, position_type):
         data = self._request(
@@ -768,14 +768,14 @@ class MexcFuturesLive:
         if isinstance(data, list):
             data = next((row for row in data if row.get("symbol") == self.symbol), None)
         if not isinstance(data, dict) or data.get("symbol") != self.symbol:
-            raise MexcLiveError("MEXC live BTC_USDT ticker is unavailable")
+            raise MexcLiveError(f"MEXC live {self.symbol} ticker is unavailable")
         key = "ask1" if direction == "LONG" else "bid1"
         try:
             price = float(data[key])
         except (KeyError, TypeError, ValueError):
-            raise MexcLiveError("MEXC live BTC_USDT bid/ask price is unavailable") from None
+            raise MexcLiveError(f"MEXC live {self.symbol} bid/ask price is unavailable") from None
         if not math.isfinite(price) or price <= 0:
-            raise MexcLiveError("MEXC live BTC_USDT bid/ask price is invalid")
+            raise MexcLiveError(f"MEXC live {self.symbol} bid/ask price is invalid")
         return price
 
     def _set_leverage(self, position_type, leverage):
@@ -801,9 +801,9 @@ class MexcFuturesLive:
         if isinstance(data, list):
             data = next((x for x in data if x.get("symbol") == self.symbol), None)
         if not isinstance(data, dict) or data.get("symbol") != self.symbol:
-            raise MexcLiveError("MEXC did not return BTC_USDT contract metadata")
+            raise MexcLiveError(f"MEXC did not return {self.symbol} contract metadata")
         if data.get("apiAllowed") is False or int(data.get("state", 0)) != 0:
-            raise MexcLiveError("BTC_USDT Futures contract is not API-tradable")
+            raise MexcLiveError(f"{self.symbol} Futures contract is not API-tradable")
         return data
 
     def _position_mode(self):
@@ -862,7 +862,7 @@ class MexcFuturesLive:
         mode = self._position_mode()
         if mode != 1:
             raise MexcLiveError(
-                "BTC Futures account must use Hedge Mode (positionMode=1); "
+                "{self.symbol} Futures account must use Hedge Mode (positionMode=1); "
                 "One-Way Mode is deliberately not enabled in this execution adapter"
             )
 
@@ -876,9 +876,9 @@ class MexcFuturesLive:
             vol_unit = float(meta["volUnit"])
             min_vol = float(meta["minVol"])
         except (KeyError, TypeError, ValueError):
-            raise MexcLiveError("BTC_USDT contract sizing metadata is incomplete") from None
+            raise MexcLiveError(f"{self.symbol} contract sizing metadata is incomplete") from None
         if contract_size <= 0 or vol_unit <= 0 or min_vol <= 0:
-            raise MexcLiveError("BTC_USDT contract sizing metadata is invalid")
+            raise MexcLiveError(f"{self.symbol} contract sizing metadata is invalid")
 
         fees = self._fee_info()
         risk_rows = self._risk_limits()
@@ -893,7 +893,7 @@ class MexcFuturesLive:
                 and int(row.get("maxLeverage", 0) or 0) > 0
             ]
             if not tiers or int(leverage.get("maxLeverageView", 0)) < 1:
-                raise MexcLiveError(f"BTC_USDT {label} leverage/risk limits are incomplete")
+                raise MexcLiveError(f"{self.symbol} {label} leverage/risk limits are incomplete")
             side_limits[label] = {
                 "max_leverage": int(leverage["maxLeverageView"]),
                 "risk_tiers": len(tiers),
@@ -1807,7 +1807,7 @@ class MexcFuturesLive:
     def update_metrics(self, setup_time, **fields):
         self._store(int(setup_time), **fields)
 
-    @staticmethod
-    def _log(event, **fields):
+    def _log(self, event, **fields):
+        fields.setdefault("symbol", self.symbol)
         safe = " ".join(f"{k}={v}" for k, v in fields.items())
         print(f"MEXC_LIVE {event} {safe}".rstrip(), flush=True)
