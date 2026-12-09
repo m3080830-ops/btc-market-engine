@@ -599,6 +599,21 @@ def _m15_trigger(
     e9, e18, e50, e100, av = _ema_state(r)
     index_by_time = {int(candle["time"]): i for i, candle in enumerate(r)}
 
+    # Track a genuine H1-zone retest anywhere earlier in this bounded M15
+    # window. The freshest candle may confirm continuation without touching
+    # the zone again; the retest must precede it (no lookahead).
+    zone_touched_before = False
+    zone_tolerance_by_index = {}
+    for c in candidates:
+        i = index_by_time[int(c["time"])]
+        a = av[i]
+        if anchor_low is not None and anchor_high is not None:
+            tolerance = max(a * 0.60, _range(c) * 0.25)
+            zone_tolerance_by_index[i] = tolerance
+            if (c["low"] <= anchor_high + tolerance
+                    and c["high"] >= anchor_low - tolerance):
+                zone_touched_before = True
+
     # Live execution prefers the freshest qualifying candle in the allowed window.
     for c in reversed(candidates):
         i = index_by_time[int(c["time"])]
@@ -606,15 +621,38 @@ def _m15_trigger(
         prev = r[:i]
 
         if anchor_low is not None and anchor_high is not None:
-            tolerance = max(a * 0.60, _range(c) * 0.25)
-            touches_zone = (
+            tolerance = zone_tolerance_by_index.get(i, max(a * 0.60, _range(c) * 0.25))
+            touches_now = (
                 c["low"] <= anchor_high + tolerance
                 and c["high"] >= anchor_low - tolerance
             )
-            if not touches_zone:
+            # A prior candle in this window may supply the retest; the
+            # current candle then only needs to confirm continuation.
+            prior_touch = any(
+                int(prior["time"]) < int(c["time"])
+                and (
+                    prior["low"] <= anchor_high + zone_tolerance_by_index.get(
+                        index_by_time[int(prior["time"])],
+                        max(av[index_by_time[int(prior["time"])] ] * 0.60,
+                            _range(prior) * 0.25)
+                    )
+                    and prior["high"] >= anchor_low - zone_tolerance_by_index.get(
+                        index_by_time[int(prior["time"])],
+                        max(av[index_by_time[int(prior["time"])] ] * 0.60,
+                            _range(prior) * 0.25)
+                    )
+                )
+                for prior in candidates
+            )
+            if not (touches_now or prior_touch):
                 continue
 
         if not _m15_fast_ema_confirms(c, direction, e9[i], e18[i]):
+            continue
+
+        # Never enter on an exhausted continuation candle. This applies to
+        # both same-candle retests and continuation after an earlier retest.
+        if trend_mode and a > 0 and abs(c["close"] - e18[i]) > 0.80 * a:
             continue
 
         # Keep the M15 consolidation / breakout-retest protection.
@@ -627,8 +665,6 @@ def _m15_trigger(
         opposite = "SHORT" if direction == "LONG" else "LONG"
         opposite_pa = price_action(c, prev, opposite)
         if opposite_pa["ok"] and opposite_pa["signals"]:
-            # Do not fall back to an older trigger after a fresh opposing
-            # reaction; that would execute on a stale signal.
             return None
 
         return {
