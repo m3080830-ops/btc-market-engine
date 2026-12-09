@@ -229,16 +229,18 @@ def _m15_consolidation_state(rows, end_index=None):
 
 def _m15_range_to_trend_confirmed(rows, signal_index, direction, state):
     """
-    Confirm RANGE -> TREND only when a prior closed candle broke the
-    compression boundary and the signal candle retested that boundary,
-    then closed beyond the fast EMAs with directional price action.
+    Confirm RANGE -> TREND by either:
+    (1) a prior breakout followed by a retest on the signal candle, or
+    (2) a decisive breakout on the signal candle itself.
+
+    All measurements use candles closed no later than signal_index.
     """
     if signal_index < 9 or not state.get("range_high") or not state.get("range_low"):
         return False
 
-    # The consolidation window is the eight candles immediately before the
-    # breakout/retest sequence; use only data available before the signal.
-    base = rows[signal_index - 9:signal_index - 1]
+    # Eight completed candles immediately before the signal define the
+    # compression boundary. The signal candle is deliberately excluded.
+    base = rows[signal_index - 8:signal_index]
     if len(base) != 8:
         return False
     range_high = max(row["high"] for row in base)
@@ -248,6 +250,33 @@ def _m15_range_to_trend_confirmed(rows, signal_index, direction, state):
     if atr14 <= 0:
         return False
 
+    signal = rows[signal_index]
+    closes = [row["close"] for row in rows[:signal_index + 1]]
+    e9, e18 = _ema(closes, 9), _ema(closes, 18)
+    if not _m15_fast_ema_confirms(signal, direction, e9[-1], e18[-1]):
+        return False
+
+    pa = price_action(signal, rows[:signal_index], direction)
+    opposite = "SHORT" if direction == "LONG" else "LONG"
+    opposite_pa = price_action(signal, rows[:signal_index], opposite)
+    if opposite_pa["ok"] and opposite_pa["signals"]:
+        return False
+
+    # New path: the signal candle itself closes beyond the prior compression.
+    # Require a genuine impulse or micro-BOS and cap extension from EMA18 to
+    # avoid buying/selling the exhausted end of an oversized candle.
+    breaks_now = (
+        signal["close"] > range_high if direction == "LONG"
+        else signal["close"] < range_low
+    )
+    if breaks_now:
+        extension = abs(signal["close"] - e18[-1])
+        if extension > 0.80 * atr14:
+            return False
+        return bool({"IMPULSE", "MICRO_BOS"} & set(pa.get("signals", [])))
+
+    # Existing path retained: earlier breakout within four candles, followed
+    # by a signal-candle retest and directional PA.
     breakout = None
     for j in range(signal_index - 1, signal_index - 5, -1):
         if j < 0:
@@ -262,7 +291,6 @@ def _m15_range_to_trend_confirmed(rows, signal_index, direction, state):
     if breakout is None:
         return False
 
-    signal = rows[signal_index]
     tolerance = max(atr14 * 0.25, _range(signal) * 0.15)
     if direction == "LONG":
         retested = signal["low"] <= breakout + tolerance
@@ -270,25 +298,22 @@ def _m15_range_to_trend_confirmed(rows, signal_index, direction, state):
     else:
         retested = signal["high"] >= breakout - tolerance
         held = signal["close"] < breakout
-    if not (retested and held):
-        return False
-
-    closes = [row["close"] for row in rows[:signal_index + 1]]
-    e9, e18 = _ema(closes, 9), _ema(closes, 18)
-    if not _m15_fast_ema_confirms(signal, direction, e9[-1], e18[-1]):
-        return False
-    return price_action(signal, rows[:signal_index], direction)["ok"]
+    return bool(retested and held and pa["ok"])
 
 
 def _m15_trend_consolidation_block(rows, signal_index, direction):
     """
-    Block trend entries inside strict M15 compression unless a breakout,
-    retest and directional close confirm a RANGE -> TREND transition.
-    The loose range flag is retained for range/transition diagnostics.
+    Block trend entries when the preceding eight closed M15 candles were in
+    strict compression, unless the signal confirms a breakout/retest or a
+    decisive breakout on the signal candle itself.
     """
-    state = _m15_consolidation_state(rows, signal_index)
-    if not state["strict"]:
+    if signal_index < 8:
         return False
+    prior_state = _m15_consolidation_state(rows, signal_index - 1)
+    current_state = _m15_consolidation_state(rows, signal_index)
+    if not prior_state["strict"] and not current_state["strict"]:
+        return False
+    state = prior_state if prior_state["strict"] else current_state
     return not _m15_range_to_trend_confirmed(rows, signal_index, direction, state)
 
 
