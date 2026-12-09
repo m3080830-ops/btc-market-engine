@@ -11,7 +11,18 @@ def ts(dt): return int(datetime.strptime(dt,"%Y-%m-%d %H:%M").replace(tzinfo=tim
 def fetch(symbol, interval, start, end):
     q=urllib.parse.urlencode({"interval":interval,"start":start,"end":end})
     req=urllib.request.Request(BASE+symbol+"?"+q,headers={"User-Agent":"BTC-Market-Engine-ReadOnly-Replay/1.0"})
-    with urllib.request.urlopen(req,timeout=30) as r: payload=json.loads(r.read())
+    last=None
+    for attempt in range(7):
+        try:
+            with urllib.request.urlopen(req,timeout=45) as response:
+                payload=json.loads(response.read())
+            break
+        except Exception as exc:
+            last=exc
+            if attempt == 6: raise
+            time.sleep(min(2 ** attempt, 30))
+    else:
+        raise RuntimeError(f"MEXC request failed: {last}")
     d=payload.get("data",{})
     if not isinstance(d,dict) or not all(k in d for k in ("time","open","high","low","close")):
         raise RuntimeError(f"Bad MEXC response {symbol} {interval}: {str(payload)[:300]}")
@@ -92,8 +103,10 @@ def diagnostic(symbol, m15_open, direction_hint=None):
     print("M15 signal time:",datetime.fromtimestamp(trigger["signal_time"],timezone.utc).isoformat())
 
 for sym,when in [
- ("BTC_USDT","2026-11-25 00:30"),
- ("ETH_USDT","2026-12-03 05:30"),
+ ("BTC_USDT","2026-11-25 00:30"), # M15 point from chart
+ ("BTC_USDT","2026-11-25 00:45"), # evaluate H1 00:00 after it has closed
+ ("BTC_USDT","2026-12-03 05:45"), # evaluate H1 05:00 after it has closed
+ ("ETH_USDT","2026-12-03 05:30"), # M15 point from chart
 ]:
     try: diagnostic(sym,when)
     except Exception as e: print(f"ERROR {sym} {when}: {type(e).__name__}: {e}")
