@@ -81,7 +81,7 @@ PORT = int(
 # BASIC HELPERS
 # ============================================================
 
-BTC_MIN_STOP_DISTANCE_PCT = 0.004
+BTC_MIN_STOP_DISTANCE_PCT = 0.005
 ETH_MIN_STOP_DISTANCE_PCT = 0.005
 MIN_STOP_DISTANCE_PCT_BY_SYMBOL = {
     "BTC_USDT": BTC_MIN_STOP_DISTANCE_PCT,
@@ -1630,7 +1630,7 @@ def rebuild_history():
                     continue
                 if active_until is not None and entry["time"] <= active_until:
                     continue
-                sl = choose_structural_sl(h1, m15, setup)
+                sl = choose_structural_sl(h1, m15, setup, symbol=symbol)
                 if sl is None or not passes_minimum_stop_distance(symbol, entry["price"], sl):
                     continue
                 plan = planned_trade(h1, m15, setup, entry["price"], sl)
@@ -2196,7 +2196,7 @@ def _live_refresh_impl():
                             f"entry_time={entry.get('time')}",
                             flush=True,
                         )
-                        sl = choose_structural_sl(h1, m15, setup)
+                        sl = choose_structural_sl(h1, m15, setup, symbol=symbol)
                         # LIVE validates the per-symbol minimum stop distance against
                         # the executable MEXC quote inside maybe_open(), not this
                         # indicative next-candle open. PAPER keeps its candle-open check.
