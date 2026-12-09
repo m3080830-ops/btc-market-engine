@@ -156,7 +156,8 @@ def calculate_position_sizing(
     numeric_values = (
         entry_price, stop_price, available_balance, contract_size, vol_unit,
         min_vol, margin_use_fraction, risk_fraction, min_leverage,
-        contract_max_leverage, account_max_leverage,
+        contract_max_leverage, account_max_leverage, taker_fee_rate,
+        slippage_buffer_bps,
     )
     try:
         values = [float(value) for value in numeric_values]
@@ -164,6 +165,8 @@ def calculate_position_sizing(
         raise MexcLiveError("Invalid numeric input to position sizing") from None
     if not all(math.isfinite(value) for value in values):
         raise MexcLiveError("Non-finite position sizing input")
+    if float(taker_fee_rate) < 0 or float(slippage_buffer_bps) < 0:
+        raise MexcLiveError("Fee rate and slippage buffer must be non-negative")
     if (
         entry_price <= 0 or stop_price <= 0 or entry_price == stop_price
         or available_balance <= 0 or contract_size <= 0 or vol_unit <= 0
@@ -273,6 +276,8 @@ def calculate_position_sizing(
             if initial_margin > margin_budget + 1e-9:
                 margin_rejected = True
             else:
+                entry_notional = candidate_volume * contract_size * entry_price
+                stop_notional = candidate_volume * contract_size * stop_price
                 candidates.append({
                     "volume": candidate_volume,
                     "notional_usdt": notional,
@@ -280,9 +285,14 @@ def calculate_position_sizing(
                     "risk_budget_usdt": risk_budget,
                     "estimated_total_risk_usdt": price_loss,
                     "estimated_price_loss_usdt": price_loss,
-                    "estimated_round_trip_fees_usdt": 0.0,
-                    "estimated_slippage_buffer_usdt": 0.0,
-                    "estimated_entry_fee_usdt": 0.0,
+                    "estimated_entry_fee_usdt": entry_notional * float(taker_fee_rate),
+                    "estimated_exit_fee_usdt": stop_notional * float(taker_fee_rate),
+                    "estimated_round_trip_fees_usdt": (
+                        entry_notional + stop_notional
+                    ) * float(taker_fee_rate),
+                    "estimated_slippage_buffer_usdt": (
+                        entry_notional + stop_notional
+                    ) * float(slippage_buffer_bps) / 10000.0,
                     "estimated_initial_margin_usdt": initial_margin,
                     "margin_budget_usdt": margin_budget,
                     "reserve_after_entry_usdt": available_balance - initial_margin,
@@ -1169,7 +1179,9 @@ class MexcFuturesLive:
                 setup_time=setup_time,
                 direction=direction,
                 vol=sizing["volume"],
-                risk_usdt=round(sizing["estimated_total_risk_usdt"], 6),
+                risk_usdt=round(sizing["estimated_price_loss_usdt"], 6),
+                fees_round_trip_est_usdt=round(sizing["estimated_round_trip_fees_usdt"], 6),
+                slippage_buffer_est_usdt=round(sizing["estimated_slippage_buffer_usdt"], 6),
                 rr_at_market=round(planned_rr, 6),
                 target=planned_target,
                 risk_budget_usdt=round(sizing["risk_budget_usdt"], 6),
