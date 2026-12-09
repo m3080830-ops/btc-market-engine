@@ -129,10 +129,13 @@ class VariantCTests(unittest.TestCase):
             # newest candle has a clear opposing PA signal and must veto entry.
             return {
                 "ok": (
-                    (direction == "SHORT" and candle["time"] == 500)
-                    or (direction == "LONG" and candle["time"] == 600)
+                    (direction == "SHORT" and candle["time"] == 5400)
+                    or (direction == "LONG" and candle["time"] == 6300)
                 ),
-                "signals": [],
+                "signals": ["TEST_PA"] if (
+                    (direction == "SHORT" and candle["time"] == 5400)
+                    or (direction == "LONG" and candle["time"] == 6300)
+                ) else [],
             }
 
         with patch.object(strategy, "_ema_state", return_value=(
@@ -151,7 +154,7 @@ class VariantCTests(unittest.TestCase):
         )), patch.object(strategy, "price_action", side_effect=lambda candle, prev, direction: {
             "ok": direction == "SHORT", "signals": []
         }):
-            trigger = strategy._m15_trigger(rows, "SHORT", 650, max_bars=4)
+            trigger = strategy._m15_trigger(rows, "SHORT", 7200, max_bars=4)
         self.assertIsNone(trigger)
 
 
