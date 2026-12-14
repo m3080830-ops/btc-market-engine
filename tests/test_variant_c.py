@@ -51,9 +51,10 @@ class VariantCTests(unittest.TestCase):
 
     def test_h1_range_reaction_uses_latest_already_closed_candle(self):
         rows = [
-            {"time": i, "open": 100.0, "high": 102.0, "low": 98.0, "close": 101.0}
+            {"time": i, "open": 100.0, "high": 102.0, "low": 99.0, "close": 101.0}
             for i in range(60)
         ]
+        rows[-1]["low"] = 99.5
         with patch.object(strategy, "_ema_state", return_value=(
             [99.0] * 60, [99.0] * 60, [100.0] * 60,
             [101.0] * 60, [2.0] * 60
@@ -111,7 +112,7 @@ class VariantCTests(unittest.TestCase):
             for t in (0, 3600, 4500, 5400, 6300, 7200)
         ]
         with patch.object(strategy, "_ema_state", return_value=(
-            [102.0] * 6, [102.0] * 6, [102.0] * 6, [102.0] * 6, [1.0] * 6
+            [101.8] * 6, [102.0] * 6, [102.0] * 6, [102.0] * 6, [1.0] * 6
         )), patch.object(strategy, "price_action", side_effect=lambda candle, prev, direction: {
             "ok": direction == "SHORT", "signals": []
         }):
