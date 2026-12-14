@@ -86,6 +86,7 @@ class VariantCTests(unittest.TestCase):
             {"time": i, "open": 100.0, "high": 102.0, "low": 99.0, "close": 101.0}
             for i in range(62)
         ]
+        h1_rows[-2]["low"] = 99.5
         m15_rows = [
             {"time": i, "open": 100.0, "high": 102.0, "low": 99.0, "close": 101.0}
             for i in range(120)
