@@ -293,15 +293,25 @@ def _lower_timeframe_regime_state(h1_rows, m15_rows):
     )
     h1_window = h1[-24:]
     h1_width = max(x["high"] for x in h1_window) - min(x["low"] for x in h1_window)
+    path_length = sum(
+        abs(h1_window[j]["close"] - h1_window[j - 1]["close"])
+        for j in range(1, len(h1_window))
+    )
+    displacement = abs(h1_window[-1]["close"] - h1_window[0]["close"])
+    path_efficiency = displacement / path_length if path_length > 0 else 0.0
     no_recent_structure = (
         not _trend_structure(h1, "LONG", lookback=8)
         and not _trend_structure(h1, "SHORT", lookback=8)
     )
+    # A wide, low-efficiency H1 path is not a calm range: it is a
+    # whipsaw/rotation regime in which fading either edge is unreliable.
+    unstable_rotation = h1_width >= 4.5 * ah and path_efficiency < 0.35
     broad_rotation = (
         h1_fast_flat and m15_fast_flat and no_recent_structure
-        and h1_width >= 3.0 * ah
+        and 3.0 * ah <= h1_width < 4.5 * ah
+        and path_efficiency < 0.45
     )
-    range_like = bool(compression or broad_rotation)
+    range_like = bool((compression or broad_rotation) and not unstable_rotation)
 
     result.update({
         "direction": h1_direction if aligned else None,
@@ -310,7 +320,10 @@ def _lower_timeframe_regime_state(h1_rows, m15_rows):
         "m15_compression": bool(compression),
         "range_like": range_like,
     })
-    if range_like:
+    if unstable_rotation:
+        result["state"] = "TRANSITION"
+        result["direction"] = None
+    elif range_like:
         result["state"] = "RANGE"
     elif aligned:
         result["state"] = "TREND"
@@ -619,9 +632,36 @@ def _h1_range_reaction(h1_rows):
     a = av[i]
     supports, resistances = _swing_levels(r, 60)
 
+    window = r[-24:]
+    window_high = max(row["high"] for row in window)
+    window_low = min(row["low"] for row in window)
+    window_width = window_high - window_low
+    path_length = sum(
+        abs(window[j]["close"] - window[j - 1]["close"])
+        for j in range(1, len(window))
+    )
+    efficiency = (
+        abs(window[-1]["close"] - window[0]["close"]) / path_length
+        if path_length > 0 else 0.0
+    )
+    # Do not fade a broad, choppy H1 swing as if it were a stable range.
+    if window_width >= 4.5 * a and efficiency < 0.35:
+        return None
+    location = (
+        (c["close"] - window_low) / window_width
+        if window_width > 0 else 0.5
+    )
+
     if supports:
         support = min(supports, key=lambda x: abs(c["low"] - x))
-        if abs(c["low"] - support) <= a * LEVEL_ATR_TOLERANCE:
+        # Avoid buying after price has already traversed to the upper edge.
+        # The mirrored SHORT rule below avoids selling at the lower edge.
+        fresh_opposite_extreme = (
+            c["high"] >= max(row["high"] for row in r[-13:-1]) - 0.10 * a
+            if len(r) >= 13 else False
+        )
+        if (location <= 0.82 and not fresh_opposite_extreme
+                and abs(c["low"] - support) <= a * LEVEL_ATR_TOLERANCE):
             pa = price_action(c, r[:-1], "LONG")
             if pa["ok"]:
                 return {
@@ -639,7 +679,12 @@ def _h1_range_reaction(h1_rows):
 
     if resistances:
         resistance = min(resistances, key=lambda x: abs(c["high"] - x))
-        if abs(c["high"] - resistance) <= a * LEVEL_ATR_TOLERANCE:
+        fresh_opposite_extreme = (
+            c["low"] <= min(row["low"] for row in r[-13:-1]) + 0.10 * a
+            if len(r) >= 13 else False
+        )
+        if (location >= 0.18 and not fresh_opposite_extreme
+                and abs(c["high"] - resistance) <= a * LEVEL_ATR_TOLERANCE):
             pa = price_action(c, r[:-1], "SHORT")
             if pa["ok"]:
                 return {
@@ -713,6 +758,21 @@ def _m15_trigger(
             continue
 
         if not _m15_fast_ema_confirms(c, direction, e9[i], e18[i]):
+            continue
+
+        # Reject intertwined fast averages in noise. This uses absolute
+        # separation plus directional ordering, so LONG/SHORT are exact mirrors.
+        if a <= 0:
+            continue
+        min_fast_gap = max(a * 0.06, abs(float(c["close"])) * 0.0001)
+        fast_gap = e9[i] - e18[i]
+        if direction == "LONG":
+            if fast_gap < min_fast_gap:
+                continue
+        elif direction == "SHORT":
+            if fast_gap > -min_fast_gap:
+                continue
+        else:
             continue
 
         # The approved extension cap is for continuation after an earlier
@@ -1063,6 +1123,14 @@ def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None):
         av * buffer_atr_multiple,
         signal_range * buffer_range_multiple,
     )
+    # Add a fraction of the adverse signal-candle wick to the stop buffer.
+    # The wick side is mirrored by direction; 1R remains abs(entry - SL).
+    adverse_wick = (
+        min(signal["open"], signal["close"]) - signal["low"]
+        if direction == "LONG"
+        else signal["high"] - max(signal["open"], signal["close"])
+    )
+    buffer = max(buffer, max(0.0, adverse_wick) * 0.35)
     if h1:
         h1_atr = _atr(h1, 14)[-1]
         if h1_atr > 0:
