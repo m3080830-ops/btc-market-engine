@@ -800,13 +800,13 @@ def _m15_trigger(
             continue
 
         pa = price_action(c, prev, direction)
-        # TREND needs a directional PA event, not EMA positioning alone.
-        if trend_mode and not (pa.get("ok") and pa.get("signals")):
-            continue
         opposite = "SHORT" if direction == "LONG" else "LONG"
         opposite_pa = price_action(c, prev, opposite)
         if opposite_pa["ok"] and opposite_pa["signals"]:
             return None
+        # TREND needs a directional PA event, not EMA positioning alone.
+        if trend_mode and not (pa.get("ok") and pa.get("signals")):
+            continue
 
         return {
             "signal_time": c["time"],
