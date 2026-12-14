@@ -21,6 +21,7 @@ spec.loader.exec_module(runner)
 INPUT = os.path.join(ROOT, "backtest-input", "archive", "backtest-output")
 BASELINE_PATH = os.path.join(ROOT, "backtest-input", "strategy_baseline.py")
 IMPROVED_PATH = os.path.join(ROOT, "backtest-input", "strategy_improved.py")
+ITERATION_2_PATH = os.path.join(ROOT, "backtest-input", "strategy_iteration_2.py")
 OUTPUT = os.path.join(ROOT, "backtest-output", "regime_comparison")
 os.makedirs(OUTPUT, exist_ok=True)
 
@@ -109,11 +110,13 @@ def main():
     data, manifest = load_market_data()
     baseline = load_baseline()
     improved = load_strategy(IMPROVED_PATH, "strategy_improved")
-    iteration = __import__("strategy")
+    iteration_2 = load_strategy(ITERATION_2_PATH, "strategy_iteration_2")
+    iteration_3 = __import__("strategy")
     results = {
         "baseline_303ae26": run_variant("baseline_303ae26", baseline, data),
-        "improved_e5c9b3e": run_variant("improved_e5c9b3e", improved, data),
-        "iteration_2": run_variant("iteration_2", iteration, data),
+        "previous_e5c9b3e": run_variant("previous_e5c9b3e", improved, data),
+        "iteration_2_base": run_variant("iteration_2_base", iteration_2, data),
+        "iteration_3_candidate": run_variant("iteration_3_candidate", iteration_3, data),
     }
     # Keep full trade rows in separate CSVs; JSON carries summaries and diagnostics.
     output = {
@@ -124,20 +127,20 @@ def main():
         "data_manifest_candle_counts": manifest,
         "baseline_strategy_commit": "303ae268263d4ecf7135a5b3bf40304138b99c7e",
         "previous_strategy_commit": "e5c9b3e71634d83a071e4a3ddcf0c1371899b597",
-        "iteration_strategy_branch": "research/range-m15-sl-iteration-2",
-        "iteration_commit": "1cf7b8c12d93eb8cfe175a2b3886eee80ccbe4c5",
+        "iteration_2_base_commit": "a5e6cfd77085c2958c7ac289505db8d95d7d4c2a",
+        "iteration_3_candidate_branch": "research/trend-entry-sl-iteration-3",
         "minimum_stop_distance": {"BTC_USDT": "0.5%", "ETH_USDT": "0.5%"},
         "execution_model": "Same replay engine, M1 chronology, SL-first OHLC handling, 0.08% taker per side, 5 bps model slippage per side, same protection/trailing settings and $100 illustrative price-risk budget.",
         "results": {
             key: {k: v for k, v in value.items() if k != "trades"}
             for key, value in results.items()
         },
-        "comparison_net_R_iteration_minus_previous": round(
-            results["iteration_2"]["combined"]["net_R_est"]
-            - results["improved_e5c9b3e"]["combined"]["net_R_est"], 5
+        "comparison_net_R_iteration_3_minus_iteration_2": round(
+            results["iteration_3_candidate"]["combined"]["net_R_est"]
+            - results["iteration_2_base"]["combined"]["net_R_est"], 5
         ),
-        "comparison_net_R_iteration_minus_baseline": round(
-            results["iteration_2"]["combined"]["net_R_est"]
+        "comparison_net_R_iteration_3_minus_baseline": round(
+            results["iteration_3_candidate"]["combined"]["net_R_est"]
             - results["baseline_303ae26"]["combined"]["net_R_est"], 5
         ),
         "limitations": [
