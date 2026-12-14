@@ -117,7 +117,7 @@ class VariantCTests(unittest.TestCase):
         with patch.object(strategy, "_ema_state", return_value=(
             [101.8] * 6, [102.0] * 6, [102.0] * 6, [102.0] * 6, [1.0] * 6
         )), patch.object(strategy, "price_action", side_effect=lambda candle, prev, direction: {
-            "ok": direction == "SHORT", "signals": []
+            "ok": direction == "SHORT", "signals": ["TEST_PA"] if direction == "SHORT" else []
         }):
             trigger = strategy._m15_trigger(rows, "SHORT", 0, max_bars=4)
         self.assertEqual(trigger["signal_time"], 6300)
