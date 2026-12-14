@@ -6,7 +6,7 @@ import strategy
 
 class M15FastEmaConfirmationTests(unittest.TestCase):
     @staticmethod
-    def run_trigger(close, ema9, ema18, direction, *, low=None, high=None):
+    def run_trigger(close, ema9, ema18, direction, *, low=None, high=None, pa_ok=True):
         candle = {
             "time": 3600,
             "open": close,
@@ -14,8 +14,13 @@ class M15FastEmaConfirmationTests(unittest.TestCase):
             "low": close if low is None else low,
             "close": close,
         }
-        # No PA pattern is returned: EMA alignment alone is sufficient.
-        # This confirms that the patch does not add a new candle-pattern filter.
+        prior = []
+        for i in range(5):
+            base = 100.0 + i * 0.1
+            op, cl = (base, base + 0.05) if direction == "LONG" else (base, base - 0.05)
+            prior.append({"time": i * 900, "open": op, "high": max(op, cl) + 0.2,
+                          "low": min(op, cl) - 0.2, "close": cl})
+        # The fixture has five completed candles in a clean directional leg.
         with patch.object(
             strategy,
             "_ema_state",
@@ -23,9 +28,9 @@ class M15FastEmaConfirmationTests(unittest.TestCase):
         ), patch.object(
             strategy,
             "price_action",
-            return_value={"ok": False, "signals": []},
+            return_value={"ok": pa_ok, "signals": ["TEST_PA"] if pa_ok else []},
         ):
-            return strategy._m15_trigger([candle], direction, after_time=0)
+            return strategy._m15_trigger(prior + [candle], direction, after_time=0)
 
     def test_short_accepts_all_four_user_chart_examples(self):
         examples = [
@@ -64,6 +69,10 @@ class M15FastEmaConfirmationTests(unittest.TestCase):
     def test_long_requires_close_above_both_fast_emas(self):
         trigger = self.run_trigger(101.0, 99.0, 100.0, "LONG")
         self.assertIsNotNone(trigger)
+
+    def test_trend_requires_directional_pa_event(self):
+        trigger = self.run_trigger(101.0, 99.0, 100.0, "LONG", pa_ok=False)
+        self.assertIsNone(trigger)
 
     def test_long_blocks_close_between_fast_emas(self):
         trigger = self.run_trigger(100.5, 100.0, 101.0, "LONG")
