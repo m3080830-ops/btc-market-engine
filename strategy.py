@@ -766,13 +766,7 @@ def _m15_trigger(
             continue
         min_fast_gap = max(a * 0.06, abs(float(c["close"])) * 0.0001)
         fast_gap = e9[i] - e18[i]
-        if direction == "LONG":
-            if fast_gap < min_fast_gap:
-                continue
-        elif direction == "SHORT":
-            if fast_gap > -min_fast_gap:
-                continue
-        else:
+        if direction not in ("LONG", "SHORT") or abs(fast_gap) < min_fast_gap:
             continue
 
         # The approved extension cap is for continuation after an earlier
