@@ -227,6 +227,91 @@ def _m15_consolidation_state(rows, end_index=None):
     }
 
 
+def _lower_timeframe_regime_state(h1_rows, m15_rows):
+    """
+    Deterministic H1/M15 regime confirmation. Callers must pass candles that
+    are fully closed at the decision boundary. This helper never reads beyond
+    the supplied prefixes.
+    """
+    h1, m15 = list(h1_rows or []), list(m15_rows or [])
+    result = {
+        "state": "TRANSITION", "direction": None, "range_like": False,
+        "h1_aligned": False, "m15_aligned": False,
+        "m15_compression": False,
+    }
+    if len(h1) < 60 or len(m15) < 60:
+        return result
+
+    h1_e9, h1_e18, h1_e50, h1_e100, h1_atr = _ema_state(h1)
+    m15_e9, m15_e18, m15_e50, m15_e100, m15_atr = _ema_state(m15)
+    hi, mi = len(h1) - 1, len(m15) - 1
+    ah, am = h1_atr[hi], m15_atr[mi]
+    if ah <= 0 or am <= 0:
+        return result
+
+    h1_long = (
+        h1_e9[hi] > h1_e18[hi] > h1_e50[hi]
+        and h1[hi]["close"] > h1_e50[hi]
+        and h1_e18[hi] > h1_e18[max(0, hi - 3)]
+        and _trend_structure(h1, "LONG", lookback=8)
+    )
+    h1_short = (
+        h1_e9[hi] < h1_e18[hi] < h1_e50[hi]
+        and h1[hi]["close"] < h1_e50[hi]
+        and h1_e18[hi] < h1_e18[max(0, hi - 3)]
+        and _trend_structure(h1, "SHORT", lookback=8)
+    )
+    m15_long = (
+        m15_e9[mi] > m15_e18[mi]
+        and m15[mi]["close"] > m15_e18[mi]
+        and m15_e18[mi] > m15_e18[max(0, mi - 4)]
+    )
+    m15_short = (
+        m15_e9[mi] < m15_e18[mi]
+        and m15[mi]["close"] < m15_e18[mi]
+        and m15_e18[mi] < m15_e18[max(0, mi - 4)]
+    )
+    h1_direction = "LONG" if h1_long else "SHORT" if h1_short else None
+    m15_direction = "LONG" if m15_long else "SHORT" if m15_short else None
+    aligned = h1_direction is not None and h1_direction == m15_direction
+
+    compression = _m15_consolidation_state(m15, mi).get("strict", False)
+    h1_fast_flat = (
+        abs(h1_e9[hi] - h1_e18[hi]) <= 0.20 * ah
+        and abs(h1_e18[hi] - h1_e18[max(0, hi - 3)]) <= 0.18 * ah
+        and abs(h1_e50[hi] - h1_e50[max(0, hi - 3)]) <= 0.14 * ah
+    )
+    m15_fast_flat = (
+        abs(m15_e9[mi] - m15_e18[mi]) <= 0.20 * am
+        and abs(m15_e18[mi] - m15_e18[max(0, mi - 4)]) <= 0.20 * am
+    )
+    h1_window = h1[-24:]
+    h1_width = max(x["high"] for x in h1_window) - min(x["low"] for x in h1_window)
+    no_recent_structure = (
+        not _trend_structure(h1, "LONG", lookback=8)
+        and not _trend_structure(h1, "SHORT", lookback=8)
+    )
+    broad_rotation = (
+        h1_fast_flat and m15_fast_flat and no_recent_structure
+        and h1_width >= 3.0 * ah
+    )
+    range_like = bool(compression or broad_rotation)
+
+    result.update({
+        "direction": h1_direction if aligned else None,
+        "h1_aligned": h1_direction is not None,
+        "m15_aligned": m15_direction is not None,
+        "m15_compression": bool(compression),
+        "range_like": range_like,
+    })
+    if range_like:
+        result["state"] = "RANGE"
+    elif aligned:
+        result["state"] = "TREND"
+        result["direction"] = h1_direction
+    return result
+
+
 def _m15_range_to_trend_confirmed(rows, signal_index, direction, state):
     """
     Confirm RANGE -> TREND by either:
@@ -751,13 +836,23 @@ def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None, rows_are_closed=Fals
     if h4["bias"] is None:
         return None
     direction = h4["bias"]
+    h1_closed = list(h1_rows) if rows_are_closed else _closed(h1_rows)
+    r15 = list(m15_rows) if rows_are_closed else _closed(m15_rows)
+    lower_regime = _lower_timeframe_regime_state(h1_closed, r15)
+    # A compact M15 range or broad, flat H1 rotation invalidates a stale H4
+    # directional bias. A SOFT H4 bias additionally needs H1 and M15 agreement.
+    if lower_regime["range_like"]:
+        return None
+    if h4.get("strength") == "SOFT" and not (
+        lower_regime["state"] == "TREND"
+        and lower_regime.get("direction") == direction
+    ):
+        return None
     # One strong H1 reaction against the intended direction vetoes the setup:
     # lower-wick buyer defence blocks SHORT; upper-wick seller rejection blocks LONG.
     # Never inspect the still-forming H1 candle.
-    h1_closed = list(h1_rows) if rows_are_closed else _closed(h1_rows)
     if _h1_counter_reaction_veto(h1_closed, direction):
         return None
-    r15 = list(m15_rows) if rows_are_closed else _closed(m15_rows)
     if len(r15) < 110:
         return None
     h1_setup = _find_h1_setup_before(h1_rows, r15[-1]["time"], direction, rows_are_closed=rows_are_closed)
@@ -784,11 +879,19 @@ def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None, rows_are_closed=Fals
     return trigger
 def _range_signal(h4_rows, h1_rows, m15_rows, rows_are_closed=False):
     h4 = _h4_context(h4_rows, rows_are_closed=rows_are_closed)
-    if h4["regime"] != "NEUTRAL" or h4.get("bias") is not None: return None
     h1 = list(h1_rows) if rows_are_closed else _closed(h1_rows)
     if len(h1) < 60: return None
     r15 = list(m15_rows) if rows_are_closed else _closed(m15_rows)
     if len(r15) < 60: return None
+    lower_regime = _lower_timeframe_regime_state(h1, r15)
+    # RANGE entries are permitted in neutral H4 only when lower timeframes
+    # are not showing a directional trend. A stale SOFT H4 bias may be
+    # overridden only by an objectively range-like lower-timeframe state.
+    if h4.get("bias") is not None:
+        if h4.get("strength") != "SOFT" or lower_regime["state"] != "RANGE":
+            return None
+    elif lower_regime["state"] == "TREND":
+        return None
     h1_reaction = _h1_range_reaction(h1)
     if not h1_reaction: return None
     direction, level = h1_reaction["direction"], h1_reaction.get("level")
@@ -891,9 +994,13 @@ def find_historical_setups(h4_rows, h1_rows, m15_rows, d1_rows=None):
     return out
 def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None):
     """
-    Choose a structural SL behind a confirmed level and enforce a minimum
-    distance of 0.5% for both BTC and ETH. Unknown symbols retain the
-    existing ATR/structure threshold for backwards compatibility.
+    Choose a structural SL behind a confirmed level. BTC/ETH retain the
+    0.5% minimum price distance. RANGE and ETH receive a wider deterministic
+    noise buffer; 1R remains the absolute entry-to-SL price distance.
+
+    Only M15 candles fully closed by the signal candle's close boundary and
+    H1 candles fully closed by that same boundary are eligible. This makes
+    live and historical calls use the same timestamp rule.
     """
     direction = str(setup.get("direction", "")).upper()
     if direction not in ("LONG", "SHORT"):
@@ -901,30 +1008,61 @@ def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None):
 
     try:
         price = float(setup["price"])
-        signal_time = int(setup["signal_time"])
+        signal_time = _normalize_timestamp(setup["signal_time"])
     except (KeyError, TypeError, ValueError):
         return None
     if price <= 0:
         return None
 
     symbol_name = str(symbol or "").upper()
-    if "BTC" in symbol_name or "ETH" in symbol_name:
-        percent_distance = 0.005 * price
-    else:
-        percent_distance = 0.0
+    is_major = "BTC" in symbol_name or "ETH" in symbol_name
+    is_eth = "ETH" in symbol_name
+    percent_distance = 0.005 * price if is_major else 0.0
+    decision_time = signal_time + 900
 
-    m15 = [
-        row for row in _closed(m15_rows)
-        if int(row["time"]) <= signal_time
-    ]
+    # Include the signal candle itself, but never a candle that was still
+    # forming at the decision boundary (or any later candle).
+    m15 = _closed_at(m15_rows, 900, decision_time)
+    h1 = _closed_at(h1_rows or [], 3600, decision_time)
     if len(m15) < 20:
         return None
 
     atr_values = _atr(m15, 14)
     av = atr_values[-1]
     signal = m15[-1]
-    min_distance = max(av * 0.80, _range(signal) * 1.25, percent_distance)
-    buffer = av * 0.15
+    if av <= 0:
+        return None
+
+    model = str(setup.get("model", "")).upper()
+    is_range = model.startswith("RANGE")
+    signal_range = _range(signal)
+    min_atr_multiple = 0.80
+    min_range_multiple = 1.25
+    if is_range:
+        min_atr_multiple = 0.90
+        min_range_multiple = 1.35
+    min_distance = max(
+        av * min_atr_multiple,
+        signal_range * min_range_multiple,
+        percent_distance,
+    )
+
+    # Base wick/noise allowance scales with M15 volatility and the signal
+    # candle. A capped H1-ATR contribution accounts for higher-TF noise
+    # without letting one volatile H1 bar dominate the stop placement.
+    buffer_atr_multiple = 0.18 if not is_range else 0.25
+    buffer_range_multiple = 0.06 if not is_range else 0.10
+    buffer_h1_multiple = 0.04 if not is_range else 0.06
+    buffer = max(
+        av * buffer_atr_multiple,
+        signal_range * buffer_range_multiple,
+    )
+    if h1:
+        h1_atr = _atr(h1, 14)[-1]
+        if h1_atr > 0:
+            buffer = max(buffer, min(h1_atr * buffer_h1_multiple, av * 0.35))
+    if is_eth:
+        buffer *= 1.15
 
     supports, resistances = _swing_levels(m15, 80)
     candidates = []
