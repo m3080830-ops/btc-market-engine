@@ -792,7 +792,8 @@ def _m15_trigger(
             continue
 
         # Keep trend entries close to the retested fast EMA zone; do not chase.
-        if trend_mode and abs(c["close"] - e18[i]) > 0.65 * a:
+        if (trend_mode and anchor_low is not None and anchor_high is not None
+                and abs(c["close"] - e18[i]) > 0.65 * a):
             continue
         if trend_mode and not _trend_pullback_quality(r, i, direction, a):
             continue
