@@ -5,6 +5,7 @@ on:
     branches:
       - research/regime-structural-sl-20261214
       - research/range-m15-sl-iteration-2
+      - research/trend-entry-sl-iteration-3
     paths:
       - "strategy.py"
       - "tests/**"
@@ -20,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: research/range-m15-sl-iteration-2
+          ref: ${{ github.ref }}
           fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
@@ -37,18 +38,19 @@ jobs:
           mkdir -p backtest-input
           git show 303ae268263d4ecf7135a5b3bf40304138b99c7e:strategy.py > backtest-input/strategy_baseline.py
           git show e5c9b3e71634d83a071e4a3ddcf0c1371899b597:strategy.py > backtest-input/strategy_improved.py
+          git show a5e6cfd77085c2958c7ac289505db8d95d7d4c2a:strategy.py > backtest-input/strategy_iteration_2.py
       - name: Run regression tests
         run: |
           python -m pip install pytest
-          PYTHONPATH=. pytest -q tests/test_variant_c.py tests/test_regime_structural_sl.py tests/test_regime_iteration_symmetry.py
-      - name: Run same-data three-way comparison
+          PYTHONPATH=. pytest -q tests/test_variant_c.py tests/test_regime_structural_sl.py tests/test_regime_iteration_symmetry.py tests/test_trend_entry_sl_iteration.py
+      - name: Run same-data four-way comparison
         run: |
-          python -m py_compile strategy.py backtest-input/strategy_baseline.py backtest-input/strategy_improved.py tools/full_week_m1_production_backtest.py tools/regime_comparison_replay.py
+          python -m py_compile strategy.py backtest-input/strategy_baseline.py backtest-input/strategy_improved.py backtest-input/strategy_iteration_2.py tools/full_week_m1_production_backtest.py tools/regime_comparison_replay.py
           python tools/regime_comparison_replay.py | tee regime-comparison-console.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: regime-structural-sl-same-data-comparison
+          name: trend-entry-sl-iteration-3-four-way-comparison
           path: |
             backtest-output/regime_comparison/
             regime-comparison-console.txt
