@@ -42,7 +42,7 @@ jobs:
       - name: Run regression tests
         run: |
           python -m pip install pytest
-          PYTHONPATH=. pytest -q tests/test_variant_c.py tests/test_regime_structural_sl.py tests/test_regime_iteration_symmetry.py tests/test_trend_entry_sl_iteration.py
+          PYTHONPATH=. pytest -q
       - name: Run same-data four-way comparison
         run: |
           python -m py_compile strategy.py backtest-input/strategy_baseline.py backtest-input/strategy_improved.py backtest-input/strategy_iteration_2.py tools/full_week_m1_production_backtest.py tools/regime_comparison_replay.py
