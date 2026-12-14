@@ -18,8 +18,10 @@ class SymmetryAndLookaheadTests(unittest.TestCase):
         short_candle = {"open": 100.0, "high": 101.0, "low": 98.0, "close": 99.0}
         self.assertTrue(strategy._m15_fast_ema_confirms(long_candle, "LONG", 100.2, 100.0))
         self.assertTrue(strategy._m15_fast_ema_confirms(short_candle, "SHORT", 99.8, 100.0))
-        self.assertFalse(strategy._m15_fast_ema_confirms(long_candle, "LONG", 100.01, 100.0))
-        self.assertFalse(strategy._m15_fast_ema_confirms(short_candle, "SHORT", 99.99, 100.0))
+        # Directional close confirmation is separate from the trigger's
+        # minimum absolute EMA-separation noise filter.
+        self.assertTrue(strategy._m15_fast_ema_confirms(long_candle, "LONG", 100.01, 100.0))
+        self.assertTrue(strategy._m15_fast_ema_confirms(short_candle, "SHORT", 99.99, 100.0))
 
     def test_m15_trigger_rejects_intertwined_fast_emas_for_both_directions(self):
         for direction in ("LONG", "SHORT"):
