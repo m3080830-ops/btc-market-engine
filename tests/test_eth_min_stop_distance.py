@@ -4,13 +4,13 @@ import main
 
 
 class MinimumStopDistanceTests(unittest.TestCase):
-    def test_btc_rejects_stop_distance_below_0_4_percent(self):
-        self.assertFalse(main.passes_minimum_stop_distance("BTC_USDT", 80000, 79700))
+    def test_btc_rejects_stop_distance_below_0_5_percent(self):
+        self.assertFalse(main.passes_minimum_stop_distance("BTC_USDT", 80000, 79640))
 
-    def test_btc_accepts_exactly_0_4_percent(self):
-        self.assertTrue(main.passes_minimum_stop_distance("BTC_USDT", 80000, 79680))
+    def test_btc_accepts_exactly_0_5_percent(self):
+        self.assertTrue(main.passes_minimum_stop_distance("BTC_USDT", 80000, 79600))
 
-    def test_btc_accepts_stop_distance_above_0_4_percent(self):
+    def test_btc_accepts_stop_distance_above_0_5_percent(self):
         self.assertTrue(main.passes_minimum_stop_distance("BTC_USDT", 80000, 79600))
 
     def test_eth_rejects_stop_distance_below_half_percent(self):

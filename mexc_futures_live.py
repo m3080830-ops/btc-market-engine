@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 BASE_URL = "https://api.mexc.com"
 SYMBOL = "BTC_USDT"
 SUPPORTED_SYMBOLS = frozenset({"BTC_USDT", "ETH_USDT"})
-BTC_MIN_STOP_DISTANCE_PCT = 0.004
+BTC_MIN_STOP_DISTANCE_PCT = 0.005
 ETH_MIN_STOP_DISTANCE_PCT = 0.005
 MIN_STOP_DISTANCE_PCT_BY_SYMBOL = {
     "BTC_USDT": BTC_MIN_STOP_DISTANCE_PCT,
@@ -156,7 +156,8 @@ def calculate_position_sizing(
     numeric_values = (
         entry_price, stop_price, available_balance, contract_size, vol_unit,
         min_vol, margin_use_fraction, risk_fraction, min_leverage,
-        contract_max_leverage, account_max_leverage,
+        contract_max_leverage, account_max_leverage, taker_fee_rate,
+        slippage_buffer_bps,
     )
     try:
         values = [float(value) for value in numeric_values]
@@ -164,6 +165,8 @@ def calculate_position_sizing(
         raise MexcLiveError("Invalid numeric input to position sizing") from None
     if not all(math.isfinite(value) for value in values):
         raise MexcLiveError("Non-finite position sizing input")
+    if float(taker_fee_rate) < 0 or float(slippage_buffer_bps) < 0:
+        raise MexcLiveError("Fee rate and slippage buffer must be non-negative")
     if (
         entry_price <= 0 or stop_price <= 0 or entry_price == stop_price
         or available_balance <= 0 or contract_size <= 0 or vol_unit <= 0
@@ -196,7 +199,7 @@ def calculate_position_sizing(
     matching_tiers.sort(key=lambda item: item[0])
     if not matching_tiers:
         raise MexcLiveError(
-            "MEXC returned no valid BTC risk tier with maintenance margin (MMR)"
+            "MEXC returned no valid {symbol} risk tier with maintenance margin (MMR)"
         )
 
     stop_gap = abs(entry_price - stop_price)
@@ -273,6 +276,8 @@ def calculate_position_sizing(
             if initial_margin > margin_budget + 1e-9:
                 margin_rejected = True
             else:
+                entry_notional = candidate_volume * contract_size * entry_price
+                stop_notional = candidate_volume * contract_size * stop_price
                 candidates.append({
                     "volume": candidate_volume,
                     "notional_usdt": notional,
@@ -280,9 +285,14 @@ def calculate_position_sizing(
                     "risk_budget_usdt": risk_budget,
                     "estimated_total_risk_usdt": price_loss,
                     "estimated_price_loss_usdt": price_loss,
-                    "estimated_round_trip_fees_usdt": 0.0,
-                    "estimated_slippage_buffer_usdt": 0.0,
-                    "estimated_entry_fee_usdt": 0.0,
+                    "estimated_entry_fee_usdt": entry_notional * float(taker_fee_rate),
+                    "estimated_exit_fee_usdt": stop_notional * float(taker_fee_rate),
+                    "estimated_round_trip_fees_usdt": (
+                        entry_notional + stop_notional
+                    ) * float(taker_fee_rate),
+                    "estimated_slippage_buffer_usdt": (
+                        entry_notional + stop_notional
+                    ) * float(slippage_buffer_bps) / 10000.0,
                     "estimated_initial_margin_usdt": initial_margin,
                     "margin_budget_usdt": margin_budget,
                     "reserve_after_entry_usdt": available_balance - initial_margin,
@@ -737,7 +747,7 @@ class MexcFuturesLive:
                 return [rows]
         if isinstance(data, list):
             return data
-        raise MexcLiveError("MEXC BTC_USDT risk limits are unavailable")
+        raise MexcLiveError(f"MEXC {self.symbol} risk limits are unavailable")
 
     def _leverage_info(self, position_type):
         data = self._request(
@@ -758,14 +768,14 @@ class MexcFuturesLive:
         if isinstance(data, list):
             data = next((row for row in data if row.get("symbol") == self.symbol), None)
         if not isinstance(data, dict) or data.get("symbol") != self.symbol:
-            raise MexcLiveError("MEXC live BTC_USDT ticker is unavailable")
+            raise MexcLiveError(f"MEXC live {self.symbol} ticker is unavailable")
         key = "ask1" if direction == "LONG" else "bid1"
         try:
             price = float(data[key])
         except (KeyError, TypeError, ValueError):
-            raise MexcLiveError("MEXC live BTC_USDT bid/ask price is unavailable") from None
+            raise MexcLiveError(f"MEXC live {self.symbol} bid/ask price is unavailable") from None
         if not math.isfinite(price) or price <= 0:
-            raise MexcLiveError("MEXC live BTC_USDT bid/ask price is invalid")
+            raise MexcLiveError(f"MEXC live {self.symbol} bid/ask price is invalid")
         return price
 
     def _set_leverage(self, position_type, leverage):
@@ -791,9 +801,9 @@ class MexcFuturesLive:
         if isinstance(data, list):
             data = next((x for x in data if x.get("symbol") == self.symbol), None)
         if not isinstance(data, dict) or data.get("symbol") != self.symbol:
-            raise MexcLiveError("MEXC did not return BTC_USDT contract metadata")
+            raise MexcLiveError(f"MEXC did not return {self.symbol} contract metadata")
         if data.get("apiAllowed") is False or int(data.get("state", 0)) != 0:
-            raise MexcLiveError("BTC_USDT Futures contract is not API-tradable")
+            raise MexcLiveError(f"{self.symbol} Futures contract is not API-tradable")
         return data
 
     def _position_mode(self):
@@ -852,7 +862,7 @@ class MexcFuturesLive:
         mode = self._position_mode()
         if mode != 1:
             raise MexcLiveError(
-                "BTC Futures account must use Hedge Mode (positionMode=1); "
+                "{self.symbol} Futures account must use Hedge Mode (positionMode=1); "
                 "One-Way Mode is deliberately not enabled in this execution adapter"
             )
 
@@ -866,9 +876,9 @@ class MexcFuturesLive:
             vol_unit = float(meta["volUnit"])
             min_vol = float(meta["minVol"])
         except (KeyError, TypeError, ValueError):
-            raise MexcLiveError("BTC_USDT contract sizing metadata is incomplete") from None
+            raise MexcLiveError(f"{self.symbol} contract sizing metadata is incomplete") from None
         if contract_size <= 0 or vol_unit <= 0 or min_vol <= 0:
-            raise MexcLiveError("BTC_USDT contract sizing metadata is invalid")
+            raise MexcLiveError(f"{self.symbol} contract sizing metadata is invalid")
 
         fees = self._fee_info()
         risk_rows = self._risk_limits()
@@ -883,7 +893,7 @@ class MexcFuturesLive:
                 and int(row.get("maxLeverage", 0) or 0) > 0
             ]
             if not tiers or int(leverage.get("maxLeverageView", 0)) < 1:
-                raise MexcLiveError(f"BTC_USDT {label} leverage/risk limits are incomplete")
+                raise MexcLiveError(f"{self.symbol} {label} leverage/risk limits are incomplete")
             side_limits[label] = {
                 "max_leverage": int(leverage["maxLeverageView"]),
                 "risk_tiers": len(tiers),
@@ -947,6 +957,20 @@ class MexcFuturesLive:
                     age_seconds=now - entry_time,
                 )
                 return False
+
+            # Do not chase a signal late in its M15 entry candle. The candle
+            # open is the strategy's reference entry; if execution is delayed
+            # or price has already run, skip instead of entering a different
+            # trade than the one whose SL/TP/RR were calculated.
+            entry_age = now - entry_time
+            if entry_age > 180:
+                self._log(
+                    "ENTRY_SKIPPED", setup_time=setup_time,
+                    reason="entry_candle_too_late",
+                    entry_age_seconds=entry_age, max_age_seconds=180,
+                )
+                return False
+
             self._last_entry_attempt[setup_time] = now
 
             direction = str(setup["direction"]).upper()
@@ -997,6 +1021,16 @@ class MexcFuturesLive:
             # Use the current executable side of the order book, not the previous
             # M15 candle close, for entry price and stop distance.
             price = timed_stage("executable_market_price_read", lambda: self._market_price(direction))
+            entry_deviation = abs(price - entry_price) / entry_price
+            if entry_deviation > 0.002:
+                self._log(
+                    "ENTRY_SKIPPED", symbol=self.symbol,
+                    setup_time=setup_time, reason="entry_price_deviation_too_large",
+                    planned_entry=entry_price, market_price=price,
+                    deviation_pct=round(entry_deviation * 100, 5),
+                    max_deviation_pct=0.20,
+                )
+                return False
             sl = float(initial_sl)
             if not math.isfinite(sl) or sl <= 0:
                 raise MexcLiveError("Initial stop price is invalid")
@@ -1145,7 +1179,9 @@ class MexcFuturesLive:
                 setup_time=setup_time,
                 direction=direction,
                 vol=sizing["volume"],
-                risk_usdt=round(sizing["estimated_total_risk_usdt"], 6),
+                risk_usdt=round(sizing["estimated_price_loss_usdt"], 6),
+                fees_round_trip_est_usdt=round(sizing["estimated_round_trip_fees_usdt"], 6),
+                slippage_buffer_est_usdt=round(sizing["estimated_slippage_buffer_usdt"], 6),
                 rr_at_market=round(planned_rr, 6),
                 target=planned_target,
                 risk_budget_usdt=round(sizing["risk_budget_usdt"], 6),
@@ -1771,7 +1807,7 @@ class MexcFuturesLive:
     def update_metrics(self, setup_time, **fields):
         self._store(int(setup_time), **fields)
 
-    @staticmethod
-    def _log(event, **fields):
+    def _log(self, event, **fields):
+        fields.setdefault("symbol", self.symbol)
         safe = " ".join(f"{k}={v}" for k, v in fields.items())
         print(f"MEXC_LIVE {event} {safe}".rstrip(), flush=True)

@@ -51,6 +51,27 @@ def _atr(rows, period=14):
     return out
 
 
+def _normalize_timestamp(value):
+    """Normalize MEXC timestamps to Unix seconds (accept seconds or milliseconds)."""
+    ts = int(value)
+    while abs(ts) >= 100_000_000_000:
+        ts //= 1000
+    return ts
+
+
+def _normalize_rows(rows):
+    """Copy candles and normalize their time field without mutating caller data."""
+    if not rows:
+        return []
+    normalized = []
+    for row in rows:
+        candle = dict(row)
+        if "time" in candle:
+            candle["time"] = _normalize_timestamp(candle["time"])
+        normalized.append(candle)
+    return normalized
+
+
 def _closed(rows):
     return rows[:-1] if len(rows) > 1 else []
 
@@ -59,8 +80,9 @@ def _closed_at(rows, timeframe_seconds, as_of_ts):
     """Select only candles whose full interval has elapsed by as_of_ts."""
     if not rows or as_of_ts is None:
         return []
-    cutoff, step = int(as_of_ts), int(timeframe_seconds)
-    return [row for row in rows if int(row["time"]) + step <= cutoff]
+    cutoff, step = _normalize_timestamp(as_of_ts), int(timeframe_seconds)
+    normalized = _normalize_rows(rows)
+    return [row for row in normalized if int(row["time"]) + step <= cutoff]
 
 
 def _body(c):
@@ -84,7 +106,8 @@ def _context_at(rows, ts):
     # Return candles up to the signal time. The timeframe-specific
     # context functions apply _closed() themselves, so we do not remove
     # the last candle here (avoids dropping two candles in history mode).
-    return [x for x in rows if x["time"] <= ts]
+    cutoff = _normalize_timestamp(ts)
+    return [x for x in _normalize_rows(rows) if x["time"] <= cutoff]
 
 
 def _h4_context(h4_rows, rows_are_closed=False):
@@ -159,25 +182,6 @@ def _h4_context(h4_rows, rows_are_closed=False):
     return {"regime": "NEUTRAL", "bias": None, "strength": "NEUTRAL"}
 
 
-def market_context(h1_rows):
-    # Compatibility helper for callers that still ask for a context from H1.
-    # The new decision path is H4 -> H1 -> M15.
-    r = _closed(h1_rows)
-    if len(r) < 120:
-        return {"regime": "RANGE", "direction": None}
-    closes = [x["close"] for x in r]
-    e9 = _ema(closes, 9)
-    e18 = _ema(closes, 18)
-    e50 = _ema(closes, 50)
-    e100 = _ema(closes, 100)
-    i = len(r) - 1
-    if e9[i] > e18[i] > e50[i] > e100[i]:
-        return {"regime": "TREND", "direction": "LONG"}
-    if e9[i] < e18[i] < e50[i] < e100[i]:
-        return {"regime": "TREND", "direction": "SHORT"}
-    return {"regime": "RANGE", "direction": None}
-
-
 def _ema_state(rows):
     closes = [x["close"] for x in rows]
     return (
@@ -187,6 +191,130 @@ def _ema_state(rows):
         _ema(closes, 100),
         _atr(rows, 14)
     )
+
+
+def _m15_consolidation_state(rows, end_index=None):
+    """
+    Classify the eight fully closed M15 candles ending at end_index.
+    Strict: compact range AND nearly flat EMA50.
+    Loose: compact range only, used to identify a broader compression zone.
+    """
+    if end_index is None:
+        end_index = len(rows) - 1
+    if end_index < 7 or end_index >= len(rows):
+        return {"strict": False, "loose": False}
+
+    window = rows[end_index - 7:end_index + 1]
+    atr_values = _atr(rows[:end_index + 1], 14)
+    atr14 = atr_values[-1]
+    if atr14 <= 0:
+        return {"strict": False, "loose": False}
+
+    closes = [row["close"] for row in rows[:end_index + 1]]
+    ema50 = _ema(closes, 50)
+    compact_range = max(row["high"] for row in window) - min(
+        row["low"] for row in window
+    )
+    ema_flat = abs(ema50[-1] - ema50[-5]) <= 0.15 * atr14
+
+    return {
+        "strict": compact_range <= 2.5 * atr14 and ema_flat,
+        "loose": compact_range <= 3.0 * atr14,
+        "range_high": max(row["high"] for row in window),
+        "range_low": min(row["low"] for row in window),
+        "atr14": atr14,
+        "ema50": ema50[-1],
+    }
+
+
+def _m15_range_to_trend_confirmed(rows, signal_index, direction, state):
+    """
+    Confirm RANGE -> TREND by either:
+    (1) a prior breakout followed by a retest on the signal candle, or
+    (2) a decisive breakout on the signal candle itself.
+
+    All measurements use candles closed no later than signal_index.
+    """
+    if signal_index < 9 or not state.get("range_high") or not state.get("range_low"):
+        return False
+
+    # Eight completed candles immediately before the signal define the
+    # compression boundary. The signal candle is deliberately excluded.
+    base = rows[signal_index - 8:signal_index]
+    if len(base) != 8:
+        return False
+    range_high = max(row["high"] for row in base)
+    range_low = min(row["low"] for row in base)
+    atr_values = _atr(rows[:signal_index], 14)
+    atr14 = atr_values[-1] if atr_values else 0
+    if atr14 <= 0:
+        return False
+
+    signal = rows[signal_index]
+    closes = [row["close"] for row in rows[:signal_index + 1]]
+    e9, e18 = _ema(closes, 9), _ema(closes, 18)
+    if not _m15_fast_ema_confirms(signal, direction, e9[-1], e18[-1]):
+        return False
+
+    pa = price_action(signal, rows[:signal_index], direction)
+    opposite = "SHORT" if direction == "LONG" else "LONG"
+    opposite_pa = price_action(signal, rows[:signal_index], opposite)
+    if opposite_pa["ok"] and opposite_pa["signals"]:
+        return False
+
+    # New path: the signal candle itself closes beyond the prior compression.
+    # Require a genuine impulse or micro-BOS and cap extension from EMA18 to
+    # avoid buying/selling the exhausted end of an oversized candle.
+    breaks_now = (
+        signal["close"] > range_high if direction == "LONG"
+        else signal["close"] < range_low
+    )
+    if breaks_now:
+        extension = abs(signal["close"] - e18[-1])
+        if extension > 0.80 * atr14:
+            return False
+        return bool({"IMPULSE", "MICRO_BOS"} & set(pa.get("signals", [])))
+
+    # Existing path retained: earlier breakout within four candles, followed
+    # by a signal-candle retest and directional PA.
+    breakout = None
+    for j in range(signal_index - 1, signal_index - 5, -1):
+        if j < 0:
+            continue
+        candle = rows[j]
+        if direction == "LONG" and candle["close"] > range_high:
+            breakout = range_high
+            break
+        if direction == "SHORT" and candle["close"] < range_low:
+            breakout = range_low
+            break
+    if breakout is None:
+        return False
+
+    tolerance = max(atr14 * 0.25, _range(signal) * 0.15)
+    if direction == "LONG":
+        retested = signal["low"] <= breakout + tolerance
+        held = signal["close"] > breakout
+    else:
+        retested = signal["high"] >= breakout - tolerance
+        held = signal["close"] < breakout
+    return bool(retested and held and pa["ok"])
+
+
+def _m15_trend_consolidation_block(rows, signal_index, direction):
+    """
+    Block trend entries when the preceding eight closed M15 candles were in
+    strict compression, unless the signal confirms a breakout/retest or a
+    decisive breakout on the signal candle itself.
+    """
+    if signal_index < 8:
+        return False
+    prior_state = _m15_consolidation_state(rows, signal_index - 1)
+    current_state = _m15_consolidation_state(rows, signal_index)
+    if not prior_state["strict"] and not current_state["strict"]:
+        return False
+    state = prior_state if prior_state["strict"] else current_state
+    return not _m15_range_to_trend_confirmed(rows, signal_index, direction, state)
 
 
 def _m15_fast_ema_confirms(candle, direction, ema9_value, ema18_value):
@@ -349,7 +477,7 @@ def _h1_reaction(h1_rows, direction):
 
 
 
-def _h1_opposing_reaction_veto(h1_rows, direction):
+def _h1_counter_reaction_veto(h1_rows, direction):
     """
     Symmetric H1 protection using the latest fully closed candle only.
     SHORT is vetoed by a strong recovery from the low (buyers defended it).
@@ -373,9 +501,19 @@ def _h1_opposing_reaction_veto(h1_rows, direction):
     return upper_wick >= max(body * 1.2, rng * 0.35) and rejected_from_high
 
 
+def _h1_opposing_reaction_veto(h1_rows, direction):
+    """Backward-compatible alias; vetoes bullish reaction for SHORT and bearish for LONG."""
+    return _h1_counter_reaction_veto(h1_rows, direction)
+
+
 def _h1_bullish_reaction_veto(h1_rows):
-    # Backwards-compatible wrapper for existing SHORT-specific tests.
-    return _h1_opposing_reaction_veto(h1_rows, "SHORT")
+    """SHORT-only compatibility wrapper: veto a bullish defence from the low."""
+    return _h1_counter_reaction_veto(h1_rows, "SHORT")
+
+
+def _h1_bearish_reaction_veto(h1_rows):
+    """LONG-only wrapper: veto a bearish rejection from the high."""
+    return _h1_counter_reaction_veto(h1_rows, "LONG")
 
 
 def _h1_range_reaction(h1_rows):
@@ -435,69 +573,81 @@ def _m15_trigger(
     after_time,
     anchor_low=None,
     anchor_high=None,
-    max_bars=4
+    max_bars=4,
+    trend_mode=True
 ):
     """
-    M15 is a directional confirmation after the H1 reaction.
+    Confirm an H1 reaction with a closed M15 candle.
 
-    The newest closed M15 candle must close beyond both fast EMAs (EMA9 and
-    EMA18) in the setup direction and remain close to the H1 zone. Wicks alone
-    do not count. A separate same-direction PA pattern is not required, so
-    neutral/small candles remain eligible when the close confirms direction.
-    A clear opposing PA signal still vetoes the trigger.
+    after_time is the H1 candle's opening timestamp. The trigger window starts
+    at that H1 candle's close boundary and contains at most max_bars M15
+    candles. Only candles fully closed by the caller's decision time are used.
     """
-    # Callers pass the already-closed M15 series. Do not apply _closed()
-    # again here: that would silently discard another candle and, more
-    # importantly, allow the search to drift back to an old trigger.
     r = list(m15_rows)
-    if not r:
+    if not r or max_bars <= 0:
         return None
 
-    # A live trigger is valid only on the newest fully closed M15 candle.
-    # Falling back to an earlier candle can replay an expired setup on every
-    # scan; the live executor then rejects it as stale forever.
-    candidates = [r[-1]] if r[-1]["time"] > after_time else []
-
+    h1_close_time = int(after_time) + 3600
+    window_end = h1_close_time + int(max_bars) * 900
+    candidates = [
+        candle for candle in r
+        if h1_close_time <= int(candle["time"]) + 900 <= window_end
+    ]
     if not candidates:
         return None
 
     e9, e18, e50, e100, av = _ema_state(r)
+    index_by_time = {int(candle["time"]): i for i, candle in enumerate(r)}
 
-    for c in candidates:
-        i = r.index(c)
+    # Identify completed M15 candles in this bounded window that retested
+    # the H1 anchor. A later candle may confirm continuation after that retest.
+    touch_indices = set()
+    if anchor_low is not None and anchor_high is not None:
+        for candle in candidates:
+            idx = index_by_time[int(candle["time"])]
+            tolerance = max(av[idx] * 0.60, _range(candle) * 0.25)
+            if (candle["low"] <= anchor_high + tolerance
+                    and candle["high"] >= anchor_low - tolerance):
+                touch_indices.add(idx)
+
+    # Live execution prefers the freshest qualifying candle in the allowed window.
+    for c in reversed(candidates):
+        i = index_by_time[int(c["time"])]
         a = av[i]
         prev = r[:i]
+        touches_now = (anchor_low is None or anchor_high is None or i in touch_indices)
+        prior_touch = any(touch_index < i for touch_index in touch_indices)
 
-        # Keep the existing H1-zone proximity guard. M15 should not trigger
-        # an entry after price has already moved far away from the setup.
-        if anchor_low is not None and anchor_high is not None:
-            tolerance = max(a * 0.60, _range(c) * 0.25)
-            touches_zone = (
-                c["low"] <= anchor_high + tolerance
-                and c["high"] >= anchor_low - tolerance
-            )
-            if not touches_zone:
-                continue
+        if not (touches_now or prior_touch):
+            continue
 
-        # Require the M15 close to clear both fast averages in the setup
-        # direction. This is a close-based confirmation, not a wick touch.
         if not _m15_fast_ema_confirms(c, direction, e9[i], e18[i]):
             continue
 
-        # Veto only a clear signal in the opposite direction. A separate
-        # same-direction PA pattern is not mandatory after EMA confirmation.
-        opposite = "SHORT" if direction == "LONG" else "LONG"
-        opposing_pa = price_action(c, prev, opposite)
-        if opposing_pa["ok"]:
+        # The approved extension cap is for continuation after an earlier
+        # H1-zone retest; same-candle retests retain the prior acceptance rules.
+        if (trend_mode and prior_touch and not (i in touch_indices) and a > 0
+                and abs(c["close"] - e18[i]) > 0.80 * a):
             continue
 
+        # Keep the M15 consolidation / breakout-retest protection.
+        if trend_mode and _m15_trend_consolidation_block(r, i, direction):
+            continue
+
+        # EMA confirmation is sufficient. PA is optional in the trade
+        # direction, but a confirmed opposite PA vetoes this fresh candle.
         pa = price_action(c, prev, direction)
+        opposite = "SHORT" if direction == "LONG" else "LONG"
+        opposite_pa = price_action(c, prev, opposite)
+        if opposite_pa["ok"] and opposite_pa["signals"]:
+            return None
+
         return {
             "signal_time": c["time"],
             "direction": direction,
             "price": c["close"],
             "model": "TREND_H4_H1_M15" if direction else "M15_TRIGGER",
-            "pa": pa["signals"],
+            "pa": pa.get("signals", []),
             "ema9": e9[i],
             "ema18": e18[i],
             "ema50": e50[i],
@@ -508,16 +658,18 @@ def _m15_trigger(
 
 
 def _find_h1_setup_before(h1_rows, m15_signal_time, direction, rows_are_closed=False):
-    # Look at the latest closed H1 candle before the M15 trigger and a
-    # small window before it. This prevents a missed H1 reaction when the
-    # M15 trigger arrives later in the hour.
-    source = list(h1_rows) if rows_are_closed else _closed(h1_rows)
-    r = [x for x in source if x["time"] <= m15_signal_time]
+    """
+    Find a recent H1 reaction using only candles fully closed by the M15
+    signal candle's close boundary. rows_are_closed is retained for API
+    compatibility; the timestamp boundary is enforced in both modes.
+    """
+    m15_close_time = int(m15_signal_time) + 900
+    r = _closed_at(h1_rows, 3600, m15_close_time)
     if len(r) < 60:
         return None
 
-    # Search a small recent window, but never reuse a stale H1 reaction if
-    # later closed candles have clearly moved against it.
+    # Search the latest three eligible H1 prefixes, rejecting a reaction
+    # invalidated by a later completed H1 candle.
     for end in range(len(r), max(len(r) - 3, 60), -1):
         prefix = r[:end]
         reaction = _h1_reaction(prefix, direction)
@@ -525,24 +677,25 @@ def _find_h1_setup_before(h1_rows, m15_signal_time, direction, rows_are_closed=F
             continue
 
         reaction_idx = next(
-            (j for j, candle in enumerate(r) if candle["time"] == reaction["signal_time"]),
+            (j for j, candle in enumerate(r)
+             if int(candle["time"]) == int(reaction["signal_time"])),
             None
         )
         if reaction_idx is None:
             continue
 
         later = r[reaction_idx + 1:]
-        # A reaction is still usable if the following H1 candles have not
-        # materially invalidated it. Avoid strict candle-colour requirements.
         invalidated = False
+        atr_values = _atr(r, 14)
+        reaction_atr = atr_values[reaction_idx]
         for candle in later:
             body = _body(candle)
-            rng = _range(candle)
+            candle_range = _range(candle)
             if direction == "SHORT":
                 strong_bullish = (
                     candle["close"] > candle["open"]
-                    and body / rng >= 0.55
-                    and candle["close"] > reaction["level"] + _atr(r, 14)[reaction_idx] * 0.15
+                    and body / candle_range >= 0.55
+                    and candle["close"] > reaction["level"] + reaction_atr * 0.15
                 )
                 if strong_bullish:
                     invalidated = True
@@ -550,8 +703,8 @@ def _find_h1_setup_before(h1_rows, m15_signal_time, direction, rows_are_closed=F
             else:
                 strong_bearish = (
                     candle["close"] < candle["open"]
-                    and body / rng >= 0.55
-                    and candle["close"] < reaction["level"] - _atr(r, 14)[reaction_idx] * 0.15
+                    and body / candle_range >= 0.55
+                    and candle["close"] < reaction["level"] - reaction_atr * 0.15
                 )
                 if strong_bearish:
                     invalidated = True
@@ -602,7 +755,7 @@ def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None, rows_are_closed=Fals
     # lower-wick buyer defence blocks SHORT; upper-wick seller rejection blocks LONG.
     # Never inspect the still-forming H1 candle.
     h1_closed = list(h1_rows) if rows_are_closed else _closed(h1_rows)
-    if _h1_opposing_reaction_veto(h1_closed, direction):
+    if _h1_counter_reaction_veto(h1_closed, direction):
         return None
     r15 = list(m15_rows) if rows_are_closed else _closed(m15_rows)
     if len(r15) < 110:
@@ -639,10 +792,10 @@ def _range_signal(h4_rows, h1_rows, m15_rows, rows_are_closed=False):
     h1_reaction = _h1_range_reaction(h1)
     if not h1_reaction: return None
     direction, level = h1_reaction["direction"], h1_reaction.get("level")
-    if _h1_opposing_reaction_veto(h1, direction):
+    if _h1_counter_reaction_veto(h1, direction):
         return None
     if level is None: return None
-    trigger = _m15_trigger(r15, direction, h1_reaction["signal_time"], anchor_low=level, anchor_high=level, max_bars=4)
+    trigger = _m15_trigger(r15, direction, h1_reaction["signal_time"], anchor_low=level, anchor_high=level, max_bars=4, trend_mode=False)
     if not trigger: return None
     trigger.update({"model":h1_reaction["model"],"h4_bias":h4.get("bias"),"h4_strength":h4.get("strength"),
         "h1_signal_time":h1_reaction["signal_time"],"h1_level":level,"h1_pa":h1_reaction["pa"]})
@@ -698,7 +851,10 @@ def _variant_c_allows(signal, closed_m15_rows):
 def find_latest_setup(h4_rows, h1_rows, m15_rows, d1_rows=None, as_of_ts=None):
     """Evaluate the latest M15 trigger at an explicit close boundary."""
     if not m15_rows: return None
+    h4_rows, h1_rows = _normalize_rows(h4_rows), _normalize_rows(h1_rows)
+    m15_rows, d1_rows = _normalize_rows(m15_rows), _normalize_rows(d1_rows or [])
     if as_of_ts is None: as_of_ts = int(m15_rows[-1]["time"])
+    else: as_of_ts = _normalize_timestamp(as_of_ts)
     h4c = _closed_at(h4_rows, 14400, as_of_ts)
     h1c = _closed_at(h1_rows, 3600, as_of_ts)
     m15c = _closed_at(m15_rows, 900, as_of_ts)
@@ -711,6 +867,8 @@ def find_latest_setup(h4_rows, h1_rows, m15_rows, d1_rows=None, as_of_ts=None):
 
 def find_historical_setups(h4_rows, h1_rows, m15_rows, d1_rows=None):
     """Chronological replay using only candles fully closed at each M15 boundary."""
+    h4_rows, h1_rows = _normalize_rows(h4_rows), _normalize_rows(h1_rows)
+    m15_rows, d1_rows = _normalize_rows(m15_rows), _normalize_rows(d1_rows or [])
     if len(m15_rows) < 121: return []
     out, last_signal = [], None
     for i in range(119, len(m15_rows)-1):
@@ -731,30 +889,41 @@ def find_historical_setups(h4_rows, h1_rows, m15_rows, d1_rows=None):
         if last_signal is not None and i-last_signal<COOLDOWN_CANDLES: continue
         out.append(signal); last_signal=i
     return out
-def choose_structural_sl(h1_rows, m15_rows, setup):
+def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None):
     """
-    Structural SL must sit behind a meaningful level, not a tiny micro-swing.
+    Choose a structural SL behind a confirmed level and enforce a minimum
+    distance of 0.5% for both BTC and ETH. Unknown symbols retain the
+    existing ATR/structure threshold for backwards compatibility.
+    """
+    direction = str(setup.get("direction", "")).upper()
+    if direction not in ("LONG", "SHORT"):
+        return None
 
-    Important: this only affects NEW setups. Existing/open trades keep the
-    SL already stored in the database, so changing the rule cannot rewrite
-    or invalidate historical trades.
-    """
-    direction = setup["direction"]
-    signal_time = setup["signal_time"]
-    m15 = [x for x in _closed(m15_rows) if x["time"] <= signal_time]
+    try:
+        price = float(setup["price"])
+        signal_time = int(setup["signal_time"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if price <= 0:
+        return None
+
+    symbol_name = str(symbol or "").upper()
+    if "BTC" in symbol_name or "ETH" in symbol_name:
+        percent_distance = 0.005 * price
+    else:
+        percent_distance = 0.0
+
+    m15 = [
+        row for row in _closed(m15_rows)
+        if int(row["time"]) <= signal_time
+    ]
     if len(m15) < 20:
         return None
 
-    av = _atr(m15, 14)[-1]
+    atr_values = _atr(m15, 14)
+    av = atr_values[-1]
     signal = m15[-1]
-    signal_range = _range(signal)
-
-    # Minimum room is volatility/structure based. This prevents an SL from
-    # being only a few ticks behind a nearby micro swing.
-    min_distance = max(
-        av * 0.80,
-        signal_range * 1.25
-    )
+    min_distance = max(av * 0.80, _range(signal) * 1.25, percent_distance)
     buffer = av * 0.15
 
     supports, resistances = _swing_levels(m15, 80)
@@ -762,56 +931,33 @@ def choose_structural_sl(h1_rows, m15_rows, setup):
 
     if direction == "LONG":
         for level in supports:
-            if level < setup["price"]:
-                sl = level - buffer
-                if setup["price"] - sl >= min_distance:
-                    candidates.append(sl)
+            if level < price:
+                candidate = level - buffer
+                if price - candidate >= min_distance:
+                    candidates.append(candidate)
 
-        if setup.get("h1_level") is not None and setup["h1_level"] < setup["price"]:
-            sl = setup["h1_level"] - buffer
-            if setup["price"] - sl >= min_distance:
-                candidates.append(sl)
+        for level in (setup.get("h1_level"), setup.get("level")):
+            if level is not None and float(level) < price:
+                candidate = float(level) - buffer
+                if price - candidate >= min_distance:
+                    candidates.append(candidate)
 
-        if setup.get("level") is not None and setup["level"] < setup["price"]:
-            sl = setup["level"] - buffer
-            if setup["price"] - sl >= min_distance:
-                candidates.append(sl)
-
-        # If the nearest structural level is too close, use a wider recent
-        # structure rather than throwing away the setup immediately.
-        if not candidates:
-            wider = min(
-                x["low"] for x in m15[-12:]
-            ) - buffer
-            candidates.append(wider)
-
-        # Prefer the tightest SL that is still structurally meaningful.
-        return max(candidates)
+        # No synthetic fallback: without a valid structural level, reject.
+        return max(candidates) if candidates else None
 
     for level in resistances:
-        if level > setup["price"]:
-            sl = level + buffer
-            if sl - setup["price"] >= min_distance:
-                candidates.append(sl)
+        if level > price:
+            candidate = level + buffer
+            if candidate - price >= min_distance:
+                candidates.append(candidate)
 
-    if setup.get("h1_level") is not None and setup["h1_level"] > setup["price"]:
-        sl = setup["h1_level"] + buffer
-        if sl - setup["price"] >= min_distance:
-            candidates.append(sl)
+    for level in (setup.get("h1_level"), setup.get("level")):
+        if level is not None and float(level) > price:
+            candidate = float(level) + buffer
+            if candidate - price >= min_distance:
+                candidates.append(candidate)
 
-    if setup.get("level") is not None and setup["level"] > setup["price"]:
-        sl = setup["level"] + buffer
-        if sl - setup["price"] >= min_distance:
-            candidates.append(sl)
-
-    if not candidates:
-        wider = max(
-            x["high"] for x in m15[-12:]
-        ) + buffer
-        candidates.append(wider)
-
-    # Prefer the tightest structurally valid SL.
-    return min(candidates)
+    return min(candidates) if candidates else None
 
 
 def planned_trade(h1_rows, m15_rows, setup, entry_price, sl):
@@ -828,7 +974,8 @@ def planned_trade(h1_rows, m15_rows, setup, entry_price, sl):
     direction = str(setup.get("direction", "")).upper()
     if direction not in ("LONG", "SHORT"):
         return None
-    signal_time = int(setup["signal_time"])
+    signal_time = _normalize_timestamp(setup["signal_time"])
+    h1_rows, m15_rows = _normalize_rows(h1_rows), _normalize_rows(m15_rows)
     decision_time = signal_time + 900
     entry_price, sl = float(entry_price), float(sl)
     risk = abs(entry_price - sl)
@@ -874,8 +1021,11 @@ def build_entry(setup, m15_rows):
     the close itself is a valid entry reference. Otherwise use the next M15
     candle open as before. Live execution still uses the executable market quote.
     """
-    signal_time = int(setup["signal_time"])
+    signal_time = _normalize_timestamp(setup["signal_time"])
+    m15_rows = _normalize_rows(m15_rows)
     h1_signal_time = setup.get("h1_signal_time")
+    if h1_signal_time is not None:
+        h1_signal_time = _normalize_timestamp(h1_signal_time)
     if h1_signal_time is not None:
         h1_close_time = int(h1_signal_time) + 3600
         m15_close_time = signal_time + 900

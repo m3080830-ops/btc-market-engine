@@ -1630,7 +1630,7 @@ def rebuild_history():
                     continue
                 if active_until is not None and entry["time"] <= active_until:
                     continue
-                sl = choose_structural_sl(h1, m15, setup)
+                sl = choose_structural_sl(h1, m15, setup, symbol=symbol)
                 if sl is None or not passes_minimum_stop_distance(symbol, entry["price"], sl):
                     continue
                 plan = planned_trade(h1, m15, setup, entry["price"], sl)
@@ -2159,7 +2159,10 @@ def _live_refresh_impl():
             # In LIVE mode, PAPER history must never suppress fresh signal detection.
             # The LIVE adapter independently enforces one exchange position per symbol.
             if not active or symbol in LIVE_EXECUTORS:
-                setup = find_latest_setup(h4, h1, m15, d1)
+                decision_ts = M15_WS_LAST_CANDLE.get(symbol)
+                if decision_ts is None:
+                    decision_ts = (now_ts() // 900) * 900
+                setup = find_latest_setup(h4, h1, m15, d1, as_of_ts=int(decision_ts))
                 if not setup:
                     print(
                         f"LIVE_ANALYSIS symbol={symbol} result=NO_SETUP",
@@ -2193,7 +2196,7 @@ def _live_refresh_impl():
                             f"entry_time={entry.get('time')}",
                             flush=True,
                         )
-                        sl = choose_structural_sl(h1, m15, setup)
+                        sl = choose_structural_sl(h1, m15, setup, symbol=symbol)
                         # LIVE validates the per-symbol minimum stop distance against
                         # the executable MEXC quote inside maybe_open(), not this
                         # indicative next-candle open. PAPER keeps its candle-open check.
@@ -3765,12 +3768,6 @@ Brak setupów.
 M15
 </button>
 
-<button
-    class="tf"
-    onclick="loadChart('M5')">
-M5
-</button>
-
 </div>
 
 <div class="legend">
@@ -3818,6 +3815,9 @@ r"""
 
 const TAB_KEY =
     "crypto_active_tab_v1";
+
+const OPEN_SETUP_KEY =
+    "btc_open_setup_v6";
 
 const PAGE_Y_KEY =
     "crypto_page_y_v1";
@@ -3933,14 +3933,9 @@ function toggleSetupRow(summary){
             "collapsed"
         )
     ){
-        localStorage.removeItem(
-            "crypto_open_setup_v1"
-        );
+        localStorage.removeItem(OPEN_SETUP_KEY);
     }else{
-        localStorage.setItem(
-            "btc_open_setup_v6",
-            setupTime
-        );
+        localStorage.setItem(OPEN_SETUP_KEY, setupTime);
     }
 }
 
@@ -3948,9 +3943,7 @@ function toggleSetupRow(summary){
 function restoreOpenSetup(){
 
     const saved =
-        localStorage.getItem(
-            "btc_open_setup_v6"
-        );
+        localStorage.getItem(OPEN_SETUP_KEY);
 
     if(!saved){
         return;
@@ -4168,7 +4161,7 @@ async function loadChart(tf){
     );
 
 
-    localStorage.setItem(CHART_TF_KEY, "M15");
+    localStorage.setItem(CHART_TF_KEY, tf === "M5" ? "M5" : "M15");
 
 
     await fetchChart(

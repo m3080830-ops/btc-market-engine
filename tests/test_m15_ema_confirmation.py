@@ -8,7 +8,7 @@ class M15FastEmaConfirmationTests(unittest.TestCase):
     @staticmethod
     def run_trigger(close, ema9, ema18, direction, *, low=None, high=None):
         candle = {
-            "time": 900,
+            "time": 3600,
             "open": close,
             "high": close if high is None else high,
             "low": close if low is None else low,

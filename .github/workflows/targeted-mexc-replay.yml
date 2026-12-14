@@ -1,0 +1,30 @@
+name: Targeted MEXC strategy replay
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "tools/targeted_mexc_replay.py"
+      - "strategy.py"
+      - ".github/workflows/targeted-mexc-replay.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run read-only MEXC replay
+        run: python tools/targeted_mexc_replay.py | tee targeted-replay.txt
+      - name: Upload replay report
+        uses: actions/upload-artifact@v4
+        with:
+          name: targeted-mexc-replay
+          path: targeted-replay.txt
+          if-no-files-found: error
