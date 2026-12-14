@@ -60,7 +60,7 @@ class SymmetryAndLookaheadTests(unittest.TestCase):
                 "direction": direction, "price": 100.0, "signal_time": rows[-1]["time"],
                 "model": "TREND_H4_H1_M15",
             }
-            levels = ([99.0], [102.0]) if direction == "LONG" else ([98.0], [101.0])
+            levels = ([96.0], [104.5]) if direction == "LONG" else ([95.5], [104.0])
             with patch.object(strategy, "_swing_levels", return_value=levels):
                 sl = strategy.choose_structural_sl([], rows, setup, "BTC_USDT")
                 self.assertIsNotNone(sl, direction)
