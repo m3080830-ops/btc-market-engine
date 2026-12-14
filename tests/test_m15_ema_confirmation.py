@@ -28,7 +28,10 @@ class M15FastEmaConfirmationTests(unittest.TestCase):
         ), patch.object(
             strategy,
             "price_action",
-            return_value={"ok": pa_ok, "signals": ["TEST_PA"] if pa_ok else []},
+            side_effect=lambda candle, prev, side: {
+                "ok": pa_ok and side == direction,
+                "signals": ["TEST_PA"] if pa_ok and side == direction else [],
+            },
         ):
             return strategy._m15_trigger(prior + [candle], direction, after_time=0)
 
