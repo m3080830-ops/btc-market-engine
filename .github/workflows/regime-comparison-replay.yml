@@ -6,6 +6,7 @@ on:
       - research/regime-structural-sl-20261214
     paths:
       - "tools/regime_comparison_replay.py"
+      - "tools/full_week_m1_production_backtest.py"
       - ".github/workflows/regime-comparison-replay.yml"
 permissions:
   contents: read
