@@ -55,25 +55,23 @@ class SymmetryAndLookaheadTests(unittest.TestCase):
 
     def test_structural_sl_and_planned_trade_enforce_one_r_symmetrically(self):
         rows = candles(30)
-        # Supply a confirmed target beyond 1R and verify the stop distance
-        # used by planned_trade is exactly the entry-to-initial-SL distance.
         for direction in ("LONG", "SHORT"):
             setup = {
                 "direction": direction, "price": 100.0, "signal_time": rows[-1]["time"],
                 "model": "TREND_H4_H1_M15",
             }
-            sl = 99.0 if direction == "LONG" else 101.0
-            target_rows = rows + [
-                {"time": rows[-1]["time"] + 900, "open": 100.0,
-                 "high": 103.0 if direction == "LONG" else 101.0,
-                 "low": 99.0 if direction == "LONG" else 97.0, "close": 100.0}
-            ]
-            swings = (([], [102.0]), ([98.0], []))
-            with patch.object(strategy, "_swing_levels", side_effect=swings):
-                plan = strategy.planned_trade([], target_rows, setup, 100.0, sl)
+            levels = ([99.0], [102.0]) if direction == "LONG" else ([98.0], [101.0])
+            with patch.object(strategy, "_swing_levels", return_value=levels):
+                sl = strategy.choose_structural_sl([], rows, setup, "BTC_USDT")
+                self.assertIsNotNone(sl, direction)
+                self.assertGreaterEqual(abs(100.0 - sl) / 100.0, 0.005)
+                plan = strategy.planned_trade([], rows, setup, 100.0, sl)
             self.assertIsNotNone(plan, direction)
             self.assertGreaterEqual(plan["rr"], strategy.MIN_RR)
-            self.assertAlmostEqual(plan["rr"], abs(plan["target"] - 100.0) / abs(100.0 - sl))
+            self.assertAlmostEqual(
+                plan["rr"], abs(plan["target"] - 100.0) / abs(100.0 - sl)
+            )
+
 
 
 if __name__ == "__main__":
