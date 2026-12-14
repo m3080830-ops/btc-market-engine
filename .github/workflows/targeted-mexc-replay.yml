@@ -4,27 +4,39 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - "tools/full_week_m1_production_backtest.py"
       - "tools/targeted_mexc_replay.py"
       - "strategy.py"
       - ".github/workflows/targeted-mexc-replay.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   replay:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Run read-only MEXC replay
-        run: python tools/targeted_mexc_replay.py | tee targeted-replay.txt
+        run: python tools/full_week_m1_production_backtest.py | tee full-week-m1-console.txt
       - name: Upload replay report
         uses: actions/upload-artifact@v4
         with:
-          name: targeted-mexc-replay
-          path: targeted-replay.txt
-          if-no-files-found: error
+          name: full-week-production-m1-replay
+          path: |
+            backtest-output/
+            full-week-m1-console.txt
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Persist reports on research branch
+        if: success()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backtest-output
+          git commit -m "Store full-week M1 replay results [skip ci]"
+          git push origin HEAD:research/full-week-m1-backtest-20261214
