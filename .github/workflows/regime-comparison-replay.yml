@@ -1,0 +1,47 @@
+name: Same-data regime and structural SL comparison
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/regime-structural-sl-20261214
+    paths:
+      - "tools/regime_comparison_replay.py"
+      - ".github/workflows/regime-comparison-replay.yml"
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/regime-structural-sl-20261214
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch archived identical M1 dataset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49246064987 --repo m3080830-ops/btc-market-engine -n full-week-production-m1-replay -D backtest-input/archive
+          test -f backtest-input/archive/backtest-output/BTC_USDT_Min1.csv
+          test -f backtest-input/archive/backtest-output/ETH_USDT_Min1.csv
+      - name: Fetch baseline strategy at exact production commit
+        run: |
+          mkdir -p backtest-input
+          git show 303ae268263d4ecf7135a5b3bf40304138b99c7e:strategy.py > backtest-input/strategy_baseline.py
+      - name: Run same-data comparison
+        run: |
+          python -m py_compile strategy.py backtest-input/strategy_baseline.py tools/full_week_m1_production_backtest.py tools/regime_comparison_replay.py
+          python tools/regime_comparison_replay.py | tee regime-comparison-console.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regime-structural-sl-same-data-comparison
+          path: |
+            backtest-output/regime_comparison/
+            regime-comparison-console.txt
+          if-no-files-found: warn
+          retention-days: 90
