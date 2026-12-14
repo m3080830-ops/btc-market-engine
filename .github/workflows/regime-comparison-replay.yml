@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: research/regime-structural-sl-20261214
+          ref: research/range-m15-sl-iteration-2
           fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
