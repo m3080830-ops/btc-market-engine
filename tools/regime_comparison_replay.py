@@ -125,6 +125,7 @@ def main():
         "baseline_strategy_commit": "303ae268263d4ecf7135a5b3bf40304138b99c7e",
         "previous_strategy_commit": "e5c9b3e71634d83a071e4a3ddcf0c1371899b597",
         "iteration_strategy_branch": "research/range-m15-sl-iteration-2",
+        "iteration_commit": "1cf7b8c12d93eb8cfe175a2b3886eee80ccbe4c5",
         "minimum_stop_distance": {"BTC_USDT": "0.5%", "ETH_USDT": "0.5%"},
         "execution_model": "Same replay engine, M1 chronology, SL-first OHLC handling, 0.08% taker per side, 5 bps model slippage per side, same protection/trailing settings and $100 illustrative price-risk budget.",
         "results": {
