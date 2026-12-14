@@ -244,6 +244,12 @@ def _lower_timeframe_regime_state(h1_rows, m15_rows):
 
     h1_e9, h1_e18, h1_e50, h1_e100, h1_atr = _ema_state(h1)
     m15_e9, m15_e18, m15_e50, m15_e100, m15_atr = _ema_state(m15)
+    # Defensive compatibility for callers/tests that inject shortened
+    # indicator arrays: an incomplete indicator set is ambiguous, not a regime.
+    if min(map(len, (h1_e9, h1_e18, h1_e50, h1_e100, h1_atr))) < len(h1):
+        return result
+    if min(map(len, (m15_e9, m15_e18, m15_e50, m15_e100, m15_atr))) < len(m15):
+        return result
     hi, mi = len(h1) - 1, len(m15) - 1
     ah, am = h1_atr[hi], m15_atr[mi]
     if ah <= 0 or am <= 0:
