@@ -1,0 +1,45 @@
+name: Full-week production M1 replay
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/full-week-m1-backtest-20261214
+    paths:
+      - "tools/full_week_m1_production_backtest.py"
+      - ".github/workflows/full-week-production-m1-backtest.yml"
+permissions:
+  contents: write
+jobs:
+  replay:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/full-week-m1-backtest-20261214
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate runner syntax
+        run: python -m py_compile tools/full_week_m1_production_backtest.py strategy.py
+      - name: Run chronological M1 backtest
+        run: python tools/full_week_m1_production_backtest.py | tee full-week-m1-console.txt
+      - name: Persist reports on research branch
+        if: success()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backtest-output
+          git commit -m "Store full-week M1 replay results [skip ci]"
+          git push origin HEAD:research/full-week-m1-backtest-20261214
+      - name: Upload replay artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-week-production-m1-replay
+          path: |
+            backtest-output/
+            full-week-m1-console.txt
+          if-no-files-found: warn
+          retention-days: 90
