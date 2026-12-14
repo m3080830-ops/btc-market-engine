@@ -111,8 +111,8 @@ class VariantCTests(unittest.TestCase):
 
     def test_m15_trigger_uses_only_latest_window_and_prefers_newest(self):
         rows = [
-            {"time": t, "open": 100.0, "high": 102.0, "low": 98.0, "close": 101.0}
-            for t in (0, 3600, 4500, 5400, 6300, 7200)
+            {"time": t, "open": 102.0, "high": 103.0, "low": 100.0, "close": 101.0}
+            for t in (0, 2700, 3600, 4500, 5400, 6300, 7200)
         ]
         with patch.object(strategy, "_ema_state", return_value=(
             [101.8] * 6, [102.0] * 6, [102.0] * 6, [102.0] * 6, [1.0] * 6
