@@ -21,10 +21,12 @@ class M15FastEmaConfirmationTests(unittest.TestCase):
             prior.append({"time": i * 900, "open": op, "high": max(op, cl) + 0.2,
                           "low": min(op, cl) - 0.2, "close": cl})
         # The fixture has five completed candles in a clean directional leg.
+        rows = prior + [candle]
         with patch.object(
             strategy,
             "_ema_state",
-            return_value=([ema9], [ema18], [ema9], [ema18], [1.0]),
+            return_value=([ema9] * len(rows), [ema18] * len(rows),
+                          [ema9] * len(rows), [ema18] * len(rows), [1.0] * len(rows)),
         ), patch.object(
             strategy,
             "price_action",
@@ -33,7 +35,7 @@ class M15FastEmaConfirmationTests(unittest.TestCase):
                 "signals": ["TEST_PA"] if pa_ok and side == direction else [],
             },
         ):
-            return strategy._m15_trigger(prior + [candle], direction, after_time=0)
+            return strategy._m15_trigger(rows, direction, after_time=0)
 
     def test_short_accepts_all_four_user_chart_examples(self):
         examples = [
