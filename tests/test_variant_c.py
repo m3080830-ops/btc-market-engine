@@ -93,7 +93,7 @@ class VariantCTests(unittest.TestCase):
         with patch.object(strategy, "_h4_context", return_value={
             "regime": "NEUTRAL", "bias": None, "strength": "NEUTRAL"
         }), patch.object(strategy, "_ema_state", return_value=(
-            [99.0] * 61, [99.0] * 61, [100.0] * 61,
+            [100.0] * 61, [99.0] * 61, [100.0] * 61,
             [101.0] * 61, [2.0] * 61
         )), patch.object(strategy, "_swing_levels", return_value=([], [102.0])), \
              patch.object(strategy, "price_action", return_value={
