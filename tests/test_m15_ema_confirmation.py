@@ -18,7 +18,7 @@ class M15FastEmaConfirmationTests(unittest.TestCase):
         for i in range(5):
             base = 100.0 + i * 0.1
             op, cl = (base, base + 0.05) if direction == "LONG" else (base, base - 0.05)
-            prior.append({"time": i * 900, "open": op, "high": max(op, cl) + 0.2,
+            prior.append({"time": (i - 4) * 900, "open": op, "high": max(op, cl) + 0.2,
                           "low": min(op, cl) - 0.2, "close": cl})
         # The fixture has five completed candles in a clean directional leg.
         rows = prior + [candle]
