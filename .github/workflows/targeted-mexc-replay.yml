@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - "tools/full_week_m1_production_backtest.py"
+      - ".github/workflows/targeted-mexc-replay.yml"
       - "tools/targeted_mexc_replay.py"
       - "strategy.py"
       - ".github/workflows/targeted-mexc-replay.yml"
