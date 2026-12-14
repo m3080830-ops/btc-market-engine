@@ -1076,8 +1076,8 @@ def find_historical_setups(h4_rows, h1_rows, m15_rows, d1_rows=None):
 def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None):
     """
     Choose a structural SL behind a confirmed level. BTC/ETH retain the
-    0.5% minimum price distance. RANGE and ETH receive a wider deterministic
-    noise buffer; 1R remains the absolute entry-to-SL price distance.
+    0.5% minimum price distance. RANGE uses a setup-type noise allowance; BTC and ETH share identical
+    thresholds. 1R remains the absolute entry-to-SL price distance.
 
     Only M15 candles fully closed by the signal candle's close boundary and
     H1 candles fully closed by that same boundary are eligible. This makes
@@ -1152,7 +1152,7 @@ def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None):
     # Cap noise allowance so one long wick cannot inflate 1R disproportionately.
     # This is identical for BTC/ETH and mirrored for LONG/SHORT.
     buffer = min(buffer, av * 0.30)
-    max_stop_distance = max(av * 2.0, price * 0.012)
+    max_stop_distance = max(av * 2.5, price * 0.012)
 
     supports, resistances = _swing_levels(m15, 80)
     candidates = []
@@ -1168,7 +1168,8 @@ def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None):
         for level in (setup.get("h1_level"), setup.get("level")):
             if level is not None and float(level) < price:
                 candidate = float(level) - buffer
-                if price - candidate >= min_distance:
+                distance = price - candidate
+                if min_distance <= distance <= max_stop_distance:
                     candidates.append(candidate)
 
         # No synthetic fallback: without a valid structural level, reject.
@@ -1184,7 +1185,8 @@ def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None):
     for level in (setup.get("h1_level"), setup.get("level")):
         if level is not None and float(level) > price:
             candidate = float(level) + buffer
-            if candidate - price >= min_distance:
+            distance = candidate - price
+            if min_distance <= distance <= max_stop_distance:
                 candidates.append(candidate)
 
     return min(candidates) if candidates else None
