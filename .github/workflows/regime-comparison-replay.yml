@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - research/regime-structural-sl-20261214
+      - research/range-m15-sl-iteration-2
     paths:
       - "strategy.py"
       - "tests/**"
