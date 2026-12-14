@@ -141,3 +141,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# Same-data comparison runner: use the archived market candles unchanged.
