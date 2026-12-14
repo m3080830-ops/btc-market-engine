@@ -89,7 +89,7 @@ class StructuralStopTests(unittest.TestCase):
             )
         self.assertEqual(original, with_future)
 
-    def test_range_and_eth_use_wider_noise_buffer_than_trend_btc(self):
+    def test_btc_and_eth_use_identical_structural_sl_rules(self):
         with patch.object(strategy, "_swing_levels", return_value=([97.5], [])):
             trend_btc = strategy.choose_structural_sl(
                 [], self.m15, self.setup("TREND_H4_H1_M15"), symbol="BTC_USDT"
@@ -101,7 +101,7 @@ class StructuralStopTests(unittest.TestCase):
                 [], self.m15, self.setup("TREND_H4_H1_M15"), symbol="ETH_USDT"
             )
         self.assertLess(range_btc, trend_btc)
-        self.assertLess(trend_eth, trend_btc)
+        self.assertAlmostEqual(trend_eth, trend_btc)
 
     def test_short_stop_is_above_entry_and_structural_resistance(self):
         with patch.object(strategy, "_swing_levels", return_value=([], [102.5])):
