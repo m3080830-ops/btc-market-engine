@@ -15,12 +15,14 @@ import importlib.util
 import json
 import math
 import os
+import sys
 import time
 import urllib.parse
 import urllib.request
 from collections import Counter
 from datetime import datetime, timezone, timedelta
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import strategy
 
 START = int(datetime.fromisoformat("2026-12-07T07:45:00+00:00").timestamp())
