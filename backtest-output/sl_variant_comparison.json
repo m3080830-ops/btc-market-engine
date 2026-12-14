@@ -1,0 +1,733 @@
+{
+  "status": "COMPLETED",
+  "period_start_utc": "2026-12-07T07:45:00+00:00",
+  "period_end_utc_exclusive": "2026-12-14T07:45:00+00:00",
+  "strategy_commit": "303ae268263d4ecf7135a5b3bf40304138b99c7e",
+  "variants": {
+    "variant_1_uniform_0_8pct": {
+      "thresholds": {
+        "trend": 0.008,
+        "range": 0.008
+      },
+      "BTC_USDT": {
+        "trades_closed": 11,
+        "win_rate_net_pct": 27.27,
+        "gross_R": -4.31009,
+        "taker_fees_usdt_est": 156.8537,
+        "taker_fees_R_est": 1.56854,
+        "maker_fees_reference_usdt": 117.6403,
+        "slippage_usdt_est": 98.0336,
+        "slippage_R_est": 0.98034,
+        "total_costs_usdt_est": 254.8873,
+        "total_costs_R_est": 2.54887,
+        "net_R_est": -6.85896,
+        "max_drawdown_net_R": 7.00646,
+        "average_net_R_per_trade": -0.62354,
+        "profit_factor_gross": 0.33691
+      },
+      "ETH_USDT": {
+        "trades_closed": 18,
+        "win_rate_net_pct": 16.67,
+        "gross_R": -8.40648,
+        "taker_fees_usdt_est": 282.6266,
+        "taker_fees_R_est": 2.82627,
+        "maker_fees_reference_usdt": 211.97,
+        "slippage_usdt_est": 176.6416,
+        "slippage_R_est": 1.76642,
+        "total_costs_usdt_est": 459.2683,
+        "total_costs_R_est": 4.59268,
+        "net_R_est": -12.99917,
+        "max_drawdown_net_R": 12.99917,
+        "average_net_R_per_trade": -0.72218,
+        "profit_factor_gross": 0.28671
+      },
+      "COMBINED": {
+        "trades_closed": 29,
+        "win_rate_net_pct": 20.69,
+        "gross_R": -12.71657,
+        "taker_fees_usdt_est": 439.4803,
+        "taker_fees_R_est": 4.3948,
+        "maker_fees_reference_usdt": 329.6103,
+        "slippage_usdt_est": 274.6752,
+        "slippage_R_est": 2.74675,
+        "total_costs_usdt_est": 714.1556,
+        "total_costs_R_est": 7.14156,
+        "net_R_est": -19.85813,
+        "max_drawdown_net_R": 19.85813,
+        "average_net_R_per_trade": -0.68476,
+        "profit_factor_gross": 0.30455
+      },
+      "by_setup_class": {
+        "TREND": {
+          "trades_closed": 25,
+          "win_rate_net_pct": 24.0,
+          "gross_R": -10.95493,
+          "taker_fees_usdt_est": 378.4755,
+          "taker_fees_R_est": 3.78475,
+          "maker_fees_reference_usdt": 283.8566,
+          "slippage_usdt_est": 236.5472,
+          "slippage_R_est": 2.36547,
+          "total_costs_usdt_est": 615.0227,
+          "total_costs_R_est": 6.15023,
+          "net_R_est": -17.10516,
+          "max_drawdown_net_R": 17.10516,
+          "average_net_R_per_trade": -0.68421,
+          "profit_factor_gross": 0.3242
+        },
+        "RANGE": {
+          "trades_closed": 4,
+          "win_rate_net_pct": 0.0,
+          "gross_R": -1.76164,
+          "taker_fees_usdt_est": 61.0049,
+          "taker_fees_R_est": 0.61005,
+          "maker_fees_reference_usdt": 45.7536,
+          "slippage_usdt_est": 38.128,
+          "slippage_R_est": 0.38128,
+          "total_costs_usdt_est": 99.1329,
+          "total_costs_R_est": 0.99133,
+          "net_R_est": -2.75297,
+          "max_drawdown_net_R": 2.75297,
+          "average_net_R_per_trade": -0.68824,
+          "profit_factor_gross": 0.15103
+        },
+        "OTHER": {
+          "trades_closed": 0,
+          "win_rate_net_pct": 0.0,
+          "gross_R": 0,
+          "taker_fees_usdt_est": 0,
+          "taker_fees_R_est": 0,
+          "maker_fees_reference_usdt": 0,
+          "slippage_usdt_est": 0,
+          "slippage_R_est": 0,
+          "total_costs_usdt_est": 0,
+          "total_costs_R_est": 0,
+          "net_R_est": 0,
+          "max_drawdown_net_R": 0.0,
+          "average_net_R_per_trade": 0.0,
+          "profit_factor_gross": null
+        }
+      },
+      "diagnostics": {
+        "BTC_USDT": {
+          "m1_processed": 10080,
+          "htf_visibility_checks": 7359,
+          "data_quality": {
+            "expected_m1": 10080,
+            "actual_m1": 10080,
+            "first_m1_open_utc": "2026-12-07T07:45:00+00:00",
+            "last_m1_open_utc": "2026-12-14T07:44:00+00:00",
+            "missing_or_duplicate_m1": false
+          },
+          "rejections": {
+            "sl_widened_to_minimum": 4,
+            "no_structural_target_or_rr_below_1": 3,
+            "stale_or_non_boundary_signal": 1
+          },
+          "h1_counter_reaction_veto_event_count": 25,
+          "h1_counter_reaction_veto_events": [
+            {
+              "time_utc": "2026-12-08T09:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-08T08:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-08T11:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-08T10:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T06:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-09T05:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T07:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-09T06:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T11:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-09T10:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T12:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-09T11:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T14:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-09T13:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T16:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-09T15:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T17:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-09T16:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T18:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-09T17:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-10T03:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-10T02:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-10T05:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-10T04:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-11T00:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-10T23:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-11T02:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-11T01:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-11T04:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-11T03:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-11T17:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-11T16:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-11T23:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-11T22:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T10:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-13T09:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T12:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-13T11:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T17:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-13T16:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T19:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-13T18:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T20:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-13T19:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T22:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-13T21:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T23:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-13T22:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-14T05:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-14T04:00:00+00:00"
+            }
+          ],
+          "open_at_end": null
+        },
+        "ETH_USDT": {
+          "m1_processed": 10080,
+          "htf_visibility_checks": 7351,
+          "data_quality": {
+            "expected_m1": 10080,
+            "actual_m1": 10080,
+            "first_m1_open_utc": "2026-12-07T07:45:00+00:00",
+            "last_m1_open_utc": "2026-12-14T07:44:00+00:00",
+            "missing_or_duplicate_m1": false
+          },
+          "rejections": {
+            "sl_widened_to_minimum": 8,
+            "stale_or_non_boundary_signal": 1,
+            "no_structural_target_or_rr_below_1": 1
+          },
+          "h1_counter_reaction_veto_event_count": 18,
+          "h1_counter_reaction_veto_events": [
+            {
+              "time_utc": "2026-12-08T09:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-08T08:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-08T14:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-08T13:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-08T22:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-08T21:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T04:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-09T03:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T05:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-09T04:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T06:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-09T05:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T07:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-09T06:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T16:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-09T15:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-11T00:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-10T23:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-11T02:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-11T01:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-11T07:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-11T06:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-12T06:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-12T05:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-12T16:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-12T15:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-12T21:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-12T20:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-12T23:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-12T22:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T12:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-13T11:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T23:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-13T22:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-14T05:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-14T04:00:00+00:00"
+            }
+          ],
+          "open_at_end": null
+        }
+      },
+      "report_file": "backtest-output/variant_1_uniform_0_8pct_report.json",
+      "trades_file": "backtest-output/variant_1_uniform_0_8pct_trades.csv"
+    },
+    "variant_2_trend_0_5_range_0_8pct": {
+      "thresholds": {
+        "trend": 0.005,
+        "range": 0.008
+      },
+      "BTC_USDT": {
+        "trades_closed": 11,
+        "win_rate_net_pct": 27.27,
+        "gross_R": -4.27551,
+        "taker_fees_usdt_est": 160.012,
+        "taker_fees_R_est": 1.60012,
+        "maker_fees_reference_usdt": 120.009,
+        "slippage_usdt_est": 100.0075,
+        "slippage_R_est": 1.00008,
+        "total_costs_usdt_est": 260.0195,
+        "total_costs_R_est": 2.6002,
+        "net_R_est": -6.8757,
+        "max_drawdown_net_R": 7.03401,
+        "average_net_R_per_trade": -0.62506,
+        "profit_factor_gross": 0.34223
+      },
+      "ETH_USDT": {
+        "trades_closed": 18,
+        "win_rate_net_pct": 16.67,
+        "gross_R": -7.54583,
+        "taker_fees_usdt_est": 333.4706,
+        "taker_fees_R_est": 3.33471,
+        "maker_fees_reference_usdt": 250.1029,
+        "slippage_usdt_est": 208.4191,
+        "slippage_R_est": 2.08419,
+        "total_costs_usdt_est": 541.8897,
+        "total_costs_R_est": 5.4189,
+        "net_R_est": -12.96472,
+        "max_drawdown_net_R": 12.96472,
+        "average_net_R_per_trade": -0.72026,
+        "profit_factor_gross": 0.36126
+      },
+      "COMBINED": {
+        "trades_closed": 29,
+        "win_rate_net_pct": 20.69,
+        "gross_R": -11.82133,
+        "taker_fees_usdt_est": 493.4826,
+        "taker_fees_R_est": 4.93483,
+        "maker_fees_reference_usdt": 370.1119,
+        "slippage_usdt_est": 308.4266,
+        "slippage_R_est": 3.08427,
+        "total_costs_usdt_est": 801.9092,
+        "total_costs_R_est": 8.01909,
+        "net_R_est": -19.84043,
+        "max_drawdown_net_R": 19.84043,
+        "average_net_R_per_trade": -0.68415,
+        "profit_factor_gross": 0.35451
+      },
+      "by_setup_class": {
+        "TREND": {
+          "trades_closed": 25,
+          "win_rate_net_pct": 24.0,
+          "gross_R": -10.05969,
+          "taker_fees_usdt_est": 432.4777,
+          "taker_fees_R_est": 4.32478,
+          "maker_fees_reference_usdt": 324.3583,
+          "slippage_usdt_est": 270.2986,
+          "slippage_R_est": 2.70299,
+          "total_costs_usdt_est": 702.7763,
+          "total_costs_R_est": 7.02776,
+          "net_R_est": -17.08745,
+          "max_drawdown_net_R": 17.08745,
+          "average_net_R_per_trade": -0.6835,
+          "profit_factor_gross": 0.38051
+        },
+        "RANGE": {
+          "trades_closed": 4,
+          "win_rate_net_pct": 0.0,
+          "gross_R": -1.76164,
+          "taker_fees_usdt_est": 61.0049,
+          "taker_fees_R_est": 0.61005,
+          "maker_fees_reference_usdt": 45.7536,
+          "slippage_usdt_est": 38.128,
+          "slippage_R_est": 0.38128,
+          "total_costs_usdt_est": 99.1329,
+          "total_costs_R_est": 0.99133,
+          "net_R_est": -2.75297,
+          "max_drawdown_net_R": 2.75297,
+          "average_net_R_per_trade": -0.68824,
+          "profit_factor_gross": 0.15103
+        },
+        "OTHER": {
+          "trades_closed": 0,
+          "win_rate_net_pct": 0.0,
+          "gross_R": 0,
+          "taker_fees_usdt_est": 0,
+          "taker_fees_R_est": 0,
+          "maker_fees_reference_usdt": 0,
+          "slippage_usdt_est": 0,
+          "slippage_R_est": 0,
+          "total_costs_usdt_est": 0,
+          "total_costs_R_est": 0,
+          "net_R_est": 0,
+          "max_drawdown_net_R": 0.0,
+          "average_net_R_per_trade": 0.0,
+          "profit_factor_gross": null
+        }
+      },
+      "diagnostics": {
+        "BTC_USDT": {
+          "m1_processed": 10080,
+          "htf_visibility_checks": 7359,
+          "data_quality": {
+            "expected_m1": 10080,
+            "actual_m1": 10080,
+            "first_m1_open_utc": "2026-12-07T07:45:00+00:00",
+            "last_m1_open_utc": "2026-12-14T07:44:00+00:00",
+            "missing_or_duplicate_m1": false
+          },
+          "rejections": {
+            "sl_widened_to_minimum": 1,
+            "no_structural_target_or_rr_below_1": 3,
+            "stale_or_non_boundary_signal": 1
+          },
+          "h1_counter_reaction_veto_event_count": 25,
+          "h1_counter_reaction_veto_events": [
+            {
+              "time_utc": "2026-12-08T09:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-08T08:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-08T11:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-08T10:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T06:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-09T05:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T07:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-09T06:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T11:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-09T10:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T12:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-09T11:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T14:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-09T13:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T16:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-09T15:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T17:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-09T16:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T18:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-09T17:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-10T03:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-10T02:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-10T05:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-10T04:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-11T00:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-10T23:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-11T02:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-11T01:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-11T04:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-11T03:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-11T17:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-11T16:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-11T23:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-11T22:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T10:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-13T09:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T12:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-13T11:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T17:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-13T16:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T19:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-13T18:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T20:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-13T19:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T22:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-13T21:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T23:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-13T22:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-14T05:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-14T04:00:00+00:00"
+            }
+          ],
+          "open_at_end": null
+        },
+        "ETH_USDT": {
+          "m1_processed": 10080,
+          "htf_visibility_checks": 7471,
+          "data_quality": {
+            "expected_m1": 10080,
+            "actual_m1": 10080,
+            "first_m1_open_utc": "2026-12-07T07:45:00+00:00",
+            "last_m1_open_utc": "2026-12-14T07:44:00+00:00",
+            "missing_or_duplicate_m1": false
+          },
+          "rejections": {
+            "stale_or_non_boundary_signal": 1,
+            "no_structural_target_or_rr_below_1": 1
+          },
+          "h1_counter_reaction_veto_event_count": 18,
+          "h1_counter_reaction_veto_events": [
+            {
+              "time_utc": "2026-12-08T09:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-08T08:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-08T14:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-08T13:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-08T22:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-08T21:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T04:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-09T03:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T05:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-09T04:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T06:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-09T05:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T07:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-09T06:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-09T16:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-09T15:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-11T00:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-10T23:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-11T02:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-11T01:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-11T07:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-11T06:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-12T06:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-12T05:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-12T16:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-12T15:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-12T21:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-12T20:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-12T23:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-12T22:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T12:00:00+00:00",
+              "bias": "LONG",
+              "h1_candle_time_utc": "2026-12-13T11:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-13T23:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-13T22:00:00+00:00"
+            },
+            {
+              "time_utc": "2026-12-14T05:00:00+00:00",
+              "bias": "SHORT",
+              "h1_candle_time_utc": "2026-12-14T04:00:00+00:00"
+            }
+          ],
+          "open_at_end": null
+        }
+      },
+      "report_file": "backtest-output/variant_2_trend_0_5_range_0_8pct_report.json",
+      "trades_file": "backtest-output/variant_2_trend_0_5_range_0_8pct_trades.csv"
+    }
+  }
+}
