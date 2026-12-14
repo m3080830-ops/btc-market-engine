@@ -231,6 +231,9 @@ def close_position(position, candle, index, reason, exit_price):
     costs = trade_costs(position["entry"], exit_price, position["initial_sl"])
     return {
         "symbol": position["symbol"],
+        "variant": position["variant"],
+        "setup_model": position["setup_model"],
+        "min_sl_pct_applied": position["min_sl_pct_applied"],
         "direction": position["direction"],
         "signal_time_utc": iso(position["signal_time"]),
         "entry_time_utc": iso(position["entry_time"]),
@@ -254,7 +257,7 @@ def close_position(position, candle, index, reason, exit_price):
     }
 
 
-def process_symbol(symbol: str, data):
+def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, range_min_sl_pct: float):
     m1 = data["Min1"]
     htf = {key: data[key] for key in ("Min15", "Min60", "Hour4", "Day1")}
     expected = PERIOD_SECONDS // 60
@@ -379,8 +382,22 @@ def process_symbol(symbol: str, data):
         if direction == "SHORT" and initial_sl <= entry_price:
             rejected["sl_wrong_side"] += 1
             continue
-        if abs(entry_price - initial_sl) < entry_price * 0.005:
-            rejected["minimum_sl_0_5pct"] += 1
+
+        # The structural stop is preserved unless it is closer than this
+        # variant's minimum. Widen away from entry; never tighten a structural SL.
+        setup_model = str(setup.get("model", "UNKNOWN")).upper()
+        is_trend = setup_model.startswith("TREND")
+        min_sl_pct = trend_min_sl_pct if is_trend else range_min_sl_pct
+        required_distance = entry_price * min_sl_pct
+        structural_distance = abs(entry_price - initial_sl)
+        if structural_distance < required_distance:
+            initial_sl = (
+                entry_price - required_distance if direction == "LONG"
+                else entry_price + required_distance
+            )
+            rejected["sl_widened_to_minimum"] += 1
+        if abs(entry_price - initial_sl) + 1e-9 < required_distance:
+            rejected["minimum_sl_not_met"] += 1
             continue
 
         plan = strategy.planned_trade(
@@ -392,6 +409,9 @@ def process_symbol(symbol: str, data):
 
         position = {
             "symbol": symbol,
+            "variant": variant,
+            "setup_model": setup_model,
+            "min_sl_pct_applied": min_sl_pct,
             "direction": direction,
             "signal_time": signal_time,
             "entry_time": t,
@@ -523,23 +543,39 @@ def main():
                     writer.writerow(row)
             print(f"DOWNLOADED {symbol} {interval}: {len(rows)} candles in {pages} batches", flush=True)
 
-    results = {}
-    all_trades = []
-    for symbol in SYMBOLS:
-        print(f"REPLAY START {symbol}", flush=True)
-        result = process_symbol(symbol, data[symbol])
-        results[symbol] = result
-        all_trades.extend(result["closed_trades"])
-        print(
-            f"REPLAY DONE {symbol}: M1={result['m1_processed']} "
-            f"closed_trades={len(result['closed_trades'])} "
-            f"open_at_end={bool(result['open_at_end'])}",
-            flush=True,
-        )
+    variants = {
+        "variant_1_uniform_0_8pct": {"trend": 0.008, "range": 0.008},
+        "variant_2_trend_0_5_range_0_8pct": {"trend": 0.005, "range": 0.008},
+    }
+    comparison = {
+        "status": "COMPLETED",
+        "period_start_utc": iso(START),
+        "period_end_utc_exclusive": iso(END),
+        "strategy_commit": "303ae268263d4ecf7135a5b3bf40304138b99c7e",
+        "variants": {},
+    }
 
-    combined = summarize(all_trades)
-    per_symbol = {symbol: summarize(results[symbol]["closed_trades"]) for symbol in SYMBOLS}
-    report = {
+    for variant, thresholds in variants.items():
+        results = {}
+        all_trades = []
+        for symbol in SYMBOLS:
+            print(f"REPLAY START {variant} {symbol}", flush=True)
+            result = process_symbol(
+                symbol, data[symbol], variant,
+                thresholds["trend"], thresholds["range"]
+            )
+            results[symbol] = result
+            all_trades.extend(result["closed_trades"])
+            print(
+                f"REPLAY DONE {variant} {symbol}: M1={result['m1_processed']} "
+                f"closed_trades={len(result['closed_trades'])} "
+                f"open_at_end={bool(result['open_at_end'])}",
+                flush=True,
+            )
+
+        combined = summarize(all_trades)
+        per_symbol = {symbol: summarize(results[symbol]["closed_trades"]) for symbol in SYMBOLS}
+        report = {
         "status": "COMPLETED",
         "strategy_commit": "303ae268263d4ecf7135a5b3bf40304138b99c7e",
         "strategy_file_sha": "bf0495bcaff4f5d20ba40002fa5fdf799fa5d083",
@@ -554,7 +590,7 @@ def main():
             "chronology": "M1 bar-by-bar in ascending time. Decision at each M1 open boundary t, after prior M1 bar has closed. Entry at current M1 open only.",
             "lookahead_control": "At each t, M15/H1/H4/D1 rows are filtered by candle_open < t AND candle_open + interval_seconds <= t. Assertions run at every M1 step. No higher-timeframe candle with close > t is passed to strategy functions.",
             "signal": "Production strategy.find_latest_setup() called at every M15 close boundary using exact strategy.py imported from this commit. Signal accepted only when signal_time + 900 == t.",
-            "sl": "Production strategy.choose_structural_sl() with symbol argument; 0.5% minimum distance rechecked against actual simulated M1 entry open.",
+            "sl": f"Production strategy.choose_structural_sl() structural stop, then widened only when needed: TREND minimum {thresholds['trend']:.3%}; RANGE/other minimum {thresholds['range']:.3%}. Recomputed planned_trade RR after widening.",
             "target": "Production planned_trade() structural target and >=1R are used only as entry eligibility. Current live path sends stop-loss protection; no TP order is submitted, so no artificial TP exit is simulated.",
             "position_management": "main.py protection at +0.5R locks -0.5R; M1 confirmed swing trailing starts at +0.7R, 2 left/2 right. Pivots are precomputed but exposed only after their right-side confirmation candle closes before current t. Updates become active on the next M1 candle. Existing stop is tested before any same-bar favourable excursion; if stop and favourable target region occur in the same candle, stop wins. A bar occupied by a position cannot also host a replacement entry even if its stop is hit intrabar.",
             "fills": "Stop touched intrabar fills at stop; gap-through stop fills at worse candle open. Entry at next M1 open after signal close.",
@@ -579,32 +615,52 @@ def main():
             for symbol in SYMBOLS
         },
         "trades": all_trades,
+        "variant": variant,
+        "minimum_sl_pct": thresholds,
     }
 
-    with open("backtest-output/report.json", "w") as file:
-        json.dump(report, file, indent=2)
-    if all_trades:
-        fields = list(all_trades[0].keys())
-    else:
-        fields = [
-            "symbol", "direction", "signal_time_utc", "entry_time_utc", "exit_time_utc",
-            "entry", "initial_sl", "exit", "exit_reason", "gross_R",
-            "taker_fees_usdt_est", "taker_fees_R_est", "slippage_usdt_est",
-            "slippage_R_est", "total_costs_usdt_est", "total_costs_R_est", "net_R_est",
+        # Persist an independent report and complete trade journal per variant.
+        report_path = f"backtest-output/{variant}_report.json"
+        trades_path = f"backtest-output/{variant}_trades.csv"
+        with open(report_path, "w") as file:
+            json.dump(report, file, indent=2)
+        fields = list(all_trades[0].keys()) if all_trades else [
+            "symbol", "variant", "setup_model", "direction", "signal_time_utc",
+            "entry_time_utc", "exit_time_utc", "entry", "initial_sl", "exit",
+            "exit_reason", "gross_R", "taker_fees_usdt_est", "taker_fees_R_est",
+            "slippage_usdt_est", "slippage_R_est", "total_costs_usdt_est",
+            "total_costs_R_est", "net_R_est",
         ]
-    with open("backtest-output/trades.csv", "w", newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=fields)
-        writer.writeheader()
-        writer.writerows(all_trades)
+        with open(trades_path, "w", newline="") as file:
+            writer = csv.DictWriter(file, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(all_trades)
 
-    print("FINAL SUMMARY")
-    print(json.dumps({
-        "period": report["period"],
-        "BTC_USDT": per_symbol["BTC_USDT"],
-        "ETH_USDT": per_symbol["ETH_USDT"],
-        "COMBINED": combined,
-        "diagnostics": report["diagnostics"],
-    }, indent=2), flush=True)
+        # Break out TREND and RANGE so the SL policy can be evaluated by setup class.
+        by_class = {}
+        for setup_class in ("TREND", "RANGE", "OTHER"):
+            subset = [trade for trade in all_trades if (
+                trade["setup_model"].startswith(setup_class)
+                if setup_class != "OTHER"
+                else not trade["setup_model"].startswith(("TREND", "RANGE"))
+            )]
+            by_class[setup_class] = summarize(subset)
+
+        comparison["variants"][variant] = {
+            "thresholds": thresholds,
+            "BTC_USDT": per_symbol["BTC_USDT"],
+            "ETH_USDT": per_symbol["ETH_USDT"],
+            "COMBINED": combined,
+            "by_setup_class": by_class,
+            "diagnostics": report["diagnostics"],
+            "report_file": report_path,
+            "trades_file": trades_path,
+        }
+        print("FINAL SUMMARY " + variant)
+        print(json.dumps(comparison["variants"][variant], indent=2), flush=True)
+
+    with open("backtest-output/sl_variant_comparison.json", "w") as file:
+        json.dump(comparison, file, indent=2)
 
 
 if __name__ == "__main__":
