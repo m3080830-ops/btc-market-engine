@@ -703,6 +703,28 @@ def _h1_range_reaction(h1_rows):
     return None
 
 
+def _trend_pullback_quality(rows, signal_index, direction, atr_value):
+    """Reject serial counter-direction candles and high-path/low-progress M15 rotations."""
+    if direction not in ("LONG", "SHORT") or signal_index < 5 or atr_value <= 0:
+        return False
+    prior = rows[max(0, signal_index - 5):signal_index]
+    if len(prior) != 5:
+        return False
+    sign = 1.0 if direction == "LONG" else -1.0
+    counter_candles = sum(
+        1 for candle in prior
+        if sign * (float(candle["close"]) - float(candle["open"])) < 0
+    )
+    if counter_candles >= 3:
+        return False
+    path = sum(abs(float(prior[j]["close"]) - float(prior[j - 1]["close"]))
+               for j in range(1, len(prior)))
+    progress = sign * (float(prior[-1]["close"]) - float(prior[0]["close"]))
+    if path >= 1.5 * atr_value and progress <= 0.15 * atr_value:
+        return False
+    return True
+
+
 def _m15_trigger(
     m15_rows,
     direction,
@@ -769,19 +791,18 @@ def _m15_trigger(
         if direction not in ("LONG", "SHORT") or abs(fast_gap) < min_fast_gap:
             continue
 
-        # The approved extension cap is for continuation after an earlier
-        # H1-zone retest; same-candle retests retain the prior acceptance rules.
-        if (trend_mode and prior_touch and not (i in touch_indices) and a > 0
-                and abs(c["close"] - e18[i]) > 0.80 * a):
+        # Keep trend entries close to the retested fast EMA zone; do not chase.
+        if trend_mode and abs(c["close"] - e18[i]) > 0.65 * a:
             continue
-
-        # Keep the M15 consolidation / breakout-retest protection.
+        if trend_mode and not _trend_pullback_quality(r, i, direction, a):
+            continue
         if trend_mode and _m15_trend_consolidation_block(r, i, direction):
             continue
 
-        # EMA confirmation is sufficient. PA is optional in the trade
-        # direction, but a confirmed opposite PA vetoes this fresh candle.
         pa = price_action(c, prev, direction)
+        # TREND needs a directional PA event, not EMA positioning alone.
+        if trend_mode and not (pa.get("ok") and pa.get("signals")):
+            continue
         opposite = "SHORT" if direction == "LONG" else "LONG"
         opposite_pa = price_action(c, prev, opposite)
         if opposite_pa["ok"] and opposite_pa["signals"]:
@@ -1076,7 +1097,6 @@ def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None):
 
     symbol_name = str(symbol or "").upper()
     is_major = "BTC" in symbol_name or "ETH" in symbol_name
-    is_eth = "ETH" in symbol_name
     percent_distance = 0.005 * price if is_major else 0.0
     decision_time = signal_time + 900
 
@@ -1129,8 +1149,10 @@ def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None):
         h1_atr = _atr(h1, 14)[-1]
         if h1_atr > 0:
             buffer = max(buffer, min(h1_atr * buffer_h1_multiple, av * 0.35))
-    if is_eth:
-        buffer *= 1.15
+    # Cap noise allowance so one long wick cannot inflate 1R disproportionately.
+    # This is identical for BTC/ETH and mirrored for LONG/SHORT.
+    buffer = min(buffer, av * 0.30)
+    max_stop_distance = max(av * 2.0, price * 0.012)
 
     supports, resistances = _swing_levels(m15, 80)
     candidates = []
@@ -1139,7 +1161,8 @@ def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None):
         for level in supports:
             if level < price:
                 candidate = level - buffer
-                if price - candidate >= min_distance:
+                distance = price - candidate
+                if min_distance <= distance <= max_stop_distance:
                     candidates.append(candidate)
 
         for level in (setup.get("h1_level"), setup.get("level")):
@@ -1154,7 +1177,8 @@ def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None):
     for level in resistances:
         if level > price:
             candidate = level + buffer
-            if candidate - price >= min_distance:
+            distance = candidate - price
+            if min_distance <= distance <= max_stop_distance:
                 candidates.append(candidate)
 
     for level in (setup.get("h1_level"), setup.get("level")):
