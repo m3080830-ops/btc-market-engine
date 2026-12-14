@@ -173,7 +173,7 @@ def trade_costs(entry: float, exit_price: float, initial_sl: float):
     }
 
 
-def update_position_after_bar(position, candle, prior_closed_m1):
+def update_position_after_bar(position, candle, all_confirmed_lows, all_confirmed_highs):
     """Apply production protection/trailing at this M1 close for the next bar."""
     direction = position["direction"]
     entry = position["entry"]
@@ -199,10 +199,9 @@ def update_position_after_bar(position, candle, prior_closed_m1):
             candidate = protected
 
     if position["max_R"] >= TRAIL_ACTIVATION_R:
-        lows, highs = confirmed_swings(prior_closed_m1)
         if direction == "LONG":
             valid = [
-                pivot for pivot in lows
+                pivot for pivot in all_confirmed_lows
                 if pivot["confirmed_at"] < candle["time"]
                 and pivot["price"] < candle["close"]
             ]
@@ -210,7 +209,7 @@ def update_position_after_bar(position, candle, prior_closed_m1):
                 candidate = valid[-1]["price"]
         else:
             valid = [
-                pivot for pivot in highs
+                pivot for pivot in all_confirmed_highs
                 if pivot["confirmed_at"] < candle["time"]
                 and pivot["price"] > candle["close"]
             ]
@@ -269,6 +268,7 @@ def process_symbol(symbol: str, data):
         extra = sorted(set(times) - set(expected_times))[:10]
         raise RuntimeError(f"{symbol}: M1 timestamp gaps/duplicates missing={missing} extra={extra}")
 
+    all_confirmed_lows, all_confirmed_highs = confirmed_swings(m1)
     closed_trades = []
     rejected = Counter()
     h1_veto_events = []
@@ -286,9 +286,11 @@ def process_symbol(symbol: str, data):
         prior = test_rows[:i]
         m1_processed += 1
 
-        # A live stop already active before this candle has priority over any
-        # favourable excursion in the same OHLC bar. Gap-through fills at open.
-        if position is not None:
+        # If a position existed at this candle's open, it owns this entire bar.
+        # Even if OHLC shows an exit, that exit is only knowable at candle close
+        # (t+60); never open a replacement position retroactively at this t.
+        had_position_at_open = position is not None
+        if had_position_at_open:
             sl = position["active_sl"]
             direction = position["direction"]
             if direction == "LONG":
@@ -309,8 +311,12 @@ def process_symbol(symbol: str, data):
             if position is not None:
                 # The current candle is now closed; the update is effective no
                 # earlier than the next M1 candle, never retroactively.
-                update_position_after_bar(position, candle, prior + [candle])
-                continue
+                update_position_after_bar(
+                    position, candle, all_confirmed_lows, all_confirmed_highs
+                )
+            # Whether it survived or exited, do not reuse this bar's open for
+            # another entry. A new decision may occur at the next M1 boundary.
+            continue
 
         # Decision at t is based on closed M1 history and completed HTF bars.
         h4c = visible(htf["Hour4"], t, "Hour4")
@@ -413,7 +419,9 @@ def process_symbol(symbol: str, data):
                 closed_trades.append(close_position(position, candle, i, "SL_ON_ENTRY_BAR", initial_sl))
                 position = None
         if position is not None:
-            update_position_after_bar(position, candle, prior + [candle])
+            update_position_after_bar(
+                position, candle, all_confirmed_lows, all_confirmed_highs
+            )
 
     open_at_end = None
     if position is not None:
@@ -456,6 +464,7 @@ def summarize(trades):
     trades = sorted(trades, key=lambda trade: trade["entry_time_utc"])
     gross = sum(trade["gross_R"] for trade in trades)
     fees_usdt = sum(trade["taker_fees_usdt_est"] for trade in trades)
+    maker_reference_usdt = sum(trade["maker_fees_reference_usdt"] for trade in trades)
     slip_usdt = sum(trade["slippage_usdt_est"] for trade in trades)
     fees_r = sum(trade["taker_fees_R_est"] for trade in trades)
     slip_r = sum(trade["slippage_R_est"] for trade in trades)
@@ -474,6 +483,7 @@ def summarize(trades):
         "gross_R": round(gross, 5),
         "taker_fees_usdt_est": round(fees_usdt, 4),
         "taker_fees_R_est": round(fees_r, 5),
+        "maker_fees_reference_usdt": round(maker_reference_usdt, 4),
         "slippage_usdt_est": round(slip_usdt, 4),
         "slippage_R_est": round(slip_r, 5),
         "total_costs_usdt_est": round(fees_usdt + slip_usdt, 4),
@@ -544,7 +554,7 @@ def main():
             "signal": "Production strategy.find_latest_setup() called at every M15 close boundary using exact strategy.py imported from this commit. Signal accepted only when signal_time + 900 == t.",
             "sl": "Production strategy.choose_structural_sl() with symbol argument; 0.5% minimum distance rechecked against actual simulated M1 entry open.",
             "target": "Production planned_trade() structural target and >=1R are used only as entry eligibility. Current live path sends stop-loss protection; no TP order is submitted, so no artificial TP exit is simulated.",
-            "position_management": "main.py protection at +0.5R locks -0.5R; M1 confirmed swing trailing starts at +0.7R, 2 left/2 right. Updates become active on the next M1 candle. Existing stop is tested before any same-bar favourable excursion; if stop and favourable target region occur in the same candle, stop wins.",
+            "position_management": "main.py protection at +0.5R locks -0.5R; M1 confirmed swing trailing starts at +0.7R, 2 left/2 right. Pivots are precomputed but exposed only after their right-side confirmation candle closes before current t. Updates become active on the next M1 candle. Existing stop is tested before any same-bar favourable excursion; if stop and favourable target region occur in the same candle, stop wins. A bar occupied by a position cannot also host a replacement entry even if its stop is hit intrabar.",
             "fills": "Stop touched intrabar fills at stop; gap-through stop fills at worse candle open. Entry at next M1 open after signal close.",
             "costs": "Taker fee 0.08% each side. Slippage estimate uses adapter SLIPPAGE_BUFFER_BPS=5 bps each side; this is a model assumption, not measured historical execution slippage. Costs in USDT use an illustrative $100 pure-price-risk budget per trade. Actual account sizing/balance and fee tier were not provided.",
             "maker_reference": "0.06% each side shown only as comparison; not applied because modeled market entry/stop exits are taker.",
