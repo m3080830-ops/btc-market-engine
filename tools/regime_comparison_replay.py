@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Replay baseline vs regime/SL candidate on the exact archived M1 dataset."""
+"""Replay baseline vs regime/SL candidate on the exact archived M1 dataset.
+
+Uses a fixed 0.5% minimum stop distance in both versions to isolate strategy changes.
+"""
 import csv
 import importlib.util
 import json
