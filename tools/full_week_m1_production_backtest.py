@@ -25,8 +25,8 @@ from datetime import datetime, timezone, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import strategy
 
-START = int(datetime.fromisoformat("2026-12-07T07:45:00+00:00").timestamp())
-END = int(datetime.fromisoformat("2026-12-14T07:45:00+00:00").timestamp())
+START = int(datetime.fromisoformat("2026-11-01T00:00:00+00:00").timestamp())
+END = int(datetime.fromisoformat("2026-11-18T09:24:00+00:00").timestamp())
 PERIOD_SECONDS = END - START
 INTERVALS = {"Min1": 60, "Min15": 900, "Min60": 3600, "Hour4": 14400, "Day1": 86400}
 WARMUP_DAYS = {"Min1": 22, "Min15": 30, "Min60": 30, "Hour4": 30, "Day1": 75}
