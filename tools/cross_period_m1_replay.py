@@ -113,8 +113,13 @@ def adapt_legacy(mod):
         append_sentinel(rows, 3600), direction)
     mod._h1_range_reaction = lambda rows: original_h1_range(
         append_sentinel(rows, 3600))
-    def m15_trigger(rows, *args, **kwargs):
-        return original_m15_trigger(append_sentinel(rows, 900), *args, **kwargs)
+    def m15_trigger(rows, direction, after_time, *args, **kwargs):
+        # The H1 reaction candle is only known at its close, not its open.
+        # Enforce M15 triggers strictly after that H1 close to remove the
+        # historical branch's pre-confirmation M15 lookahead.
+        return original_m15_trigger(
+            append_sentinel(rows, 900), direction, int(after_time) + 3600,
+            *args, **kwargs)
     mod._m15_trigger = m15_trigger
 
     def h4_context(rows, rows_are_closed=False):
