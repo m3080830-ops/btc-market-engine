@@ -1016,6 +1016,8 @@ TREND_SWING_FILTER_DIAGNOSTICS = {
     "rejected_m15_keys": set(),
     "rejected_any_keys": set(),
     "rejection_reasons": {},
+    "passed_m15_aligned": 0,
+    "passed_m15_neutral": 0,
 }
 
 
@@ -1075,8 +1077,9 @@ def _swing_structure_state(rows, direction, min_atr_fraction=0.05, max_pivot_age
 
 def _trend_swing_structure_allows(h1_rows, m15_rows, direction, signal_time=None):
     """
-    Require aligned HH+HL (LONG) or LH+LL (SHORT) on BOTH H1 and M15.
-    Inputs must already be filtered to fully closed candles at the signal close.
+    Require aligned H1 HH+HL (LONG) or LH+LL (SHORT).
+    M15 is a symmetric opposing-structure veto: neutral/micro pullbacks pass,
+    but a confirmed opposite sequence blocks the setup. Inputs are closed-only.
     """
     if signal_time is not None:
         boundary = _normalize_timestamp(signal_time) + 900
@@ -1098,8 +1101,8 @@ def _trend_continuation_signal(h1_rows, m15_rows, direction, d1_rows=None, rows_
     """
     Additional TREND setup family: another M15 EMA9/18 pullback/reclaim in an
     aligned H1/M15 trend. Unlike the original single H1 reaction setup, this
-    allows subsequent opportunities, but only when both timeframes confirm
-    directional swing structure after two closed right-hand confirmation bars.
+    allows subsequent opportunities when H1 structure is aligned and M15 does
+    not show a confirmed opposing sequence. Neutral M15 pullbacks are allowed.
     """
     if direction not in ("LONG", "SHORT") or len(h1_rows) < 60 or len(m15_rows) < 120:
         return None
@@ -1148,6 +1151,10 @@ def _trend_continuation_signal(h1_rows, m15_rows, direction, d1_rows=None, rows_
     if not swing["m15"].get("opposes", False) and key not in diag["passed_m15_keys"]:
         diag["passed_m15_keys"].add(key)
         diag["passed_m15_filter"] += 1
+        if swing["m15"].get("ok"):
+            diag["passed_m15_aligned"] += 1
+        else:
+            diag["passed_m15_neutral"] += 1
     h1_failed = not swing["h1"]["ok"]
     m15_failed = bool(swing["m15"].get("opposes", False))
     if h1_failed and key not in diag["rejected_h1_keys"]:
@@ -1201,6 +1208,8 @@ TREND_EXISTING_FILTER_DIAGNOSTICS = {
     "passed_both_filters": 0, "rejected_h1_filter": 0,
     "rejected_m15_filter": 0, "rejected_swing_filter": 0,
     "rejection_reasons": {},
+    "passed_m15_aligned": 0,
+    "passed_m15_neutral": 0,
 }
 
 
@@ -1218,6 +1227,8 @@ def _trend_existing_structure_allows(signal, h1_rows, m15_rows):
         failed = (not item["ok"]) if tf == "h1" else bool(item.get("opposes", False))
         key = "rejected_" + tf + "_filter" if failed else "passed_" + tf + "_filter"
         diag[key] += 1
+        if tf == "m15" and not failed:
+            diag["passed_m15_aligned" if item.get("ok") else "passed_m15_neutral"] += 1
         if failed:
             reason = tf.upper() + ":" + str(item.get("reason", "unknown"))
             diag["rejection_reasons"][reason] = diag["rejection_reasons"].get(reason, 0) + 1
