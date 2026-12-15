@@ -51,7 +51,8 @@ def empty_existing():
  return {"candidate_signals":0,"passed_h1_filter":0,"passed_m15_filter":0,
   "passed_both_filters":0,"rejected_h1_filter":0,"rejected_m15_filter":0,
   "rejected_swing_filter":0,"rejection_reasons":{},
-  "passed_m15_aligned":0,"passed_m15_neutral":0}
+  "passed_m15_aligned":0,"passed_m15_neutral":0,
+  "passed_h1_aligned":0,"passed_h1_neutral":0}
 def cls(t):
  m=str(t.get("setup_model","")).upper()
  return "TREND" if m.startswith("TREND") else "RANGE" if m.startswith("RANGE") else "OTHER"
@@ -61,7 +62,7 @@ def summary(closed,opened):
  x["entries"]=len(closed)+len(opened);x["open_positions"]=len(opened)
  return x
 def blank_agg():
- return {k:0 for k in ("candidate_signals","passed_h1_filter","passed_m15_filter","passed_both_filters","rejected_h1_filter","rejected_m15_filter","rejected_swing_filter","passed_m15_aligned","passed_m15_neutral")}
+ return {k:0 for k in ("candidate_signals","passed_h1_filter","passed_m15_filter","passed_both_filters","rejected_h1_filter","rejected_m15_filter","rejected_swing_filter","passed_m15_aligned","passed_m15_neutral","passed_h1_aligned","passed_h1_neutral")}
 def add_diag(dst,src):
  for k in dst:
   if k=="rejection_reasons":
@@ -71,7 +72,7 @@ def run_period(label,period,mod,data):
  runner.START=ts(period["start"]);runner.END=ts(period["end"]);runner.PERIOD_SECONDS=runner.END-runner.START
  runner.strategy=mod
  all_closed=[];all_open=[];by_symbol={};diagnostics={}
- add_keys=("candidate_signals","passed_h1_filter","passed_m15_filter","passed_both_filters","rejected_h1_filter","rejected_m15_filter","rejected_swing_filter","passed_m15_aligned","passed_m15_neutral")
+ add_keys=("candidate_signals","passed_h1_filter","passed_m15_filter","passed_both_filters","rejected_h1_filter","rejected_m15_filter","rejected_swing_filter","passed_m15_aligned","passed_m15_neutral","passed_h1_aligned","passed_h1_neutral")
  totals={"additional_continuation":blank_agg(),"legacy_trend_gate":blank_agg()}
  reasons={"additional_continuation":{},"legacy_trend_gate":{}}
  for symbol in runner.SYMBOLS:
