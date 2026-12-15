@@ -288,7 +288,6 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, ran
     # closed. All signal inputs are filtered to full interval close <= t.
     for i, candle in enumerate(test_rows):
         t = int(candle["time"])
-        prior = test_rows[:i]
         m1_processed += 1
 
         # If a position existed at this candle's open, it owns this entire bar.
