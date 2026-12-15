@@ -6,6 +6,7 @@ on:
       - research/cross-period-m1-20261215
     paths:
       - "tools/cross_period_m1_replay.py"
+      - "tools/full_week_m1_production_backtest.py"
       - ".github/workflows/cross-period-m1-replay.yml"
 
 permissions:
