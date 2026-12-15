@@ -63,7 +63,7 @@ def _position_from_entry(trade):
         "entry_time": parse_ts(trade["entry_time_utc"]),
         "entry": float(trade["entry"]),
         "initial_sl": float(trade["initial_sl"]),
-        "active_sl": float(trade.get("active_sl", trade["initial_sl"])),
+        "active_sl": float(trade["initial_sl"]),
         "max_R": 0.0,
         "min_R": 0.0,
         "trail_time": None,
