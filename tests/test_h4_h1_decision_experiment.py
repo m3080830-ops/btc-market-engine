@@ -102,7 +102,7 @@ class H4H1DecisionTests(unittest.TestCase):
     def test_choose_structural_sl_uses_h1_close_boundary(self):
         setup = {"signal_time": 0, "signal_timeframe_seconds": 3600,
                  "direction": "LONG", "price": 100.0, "model": "TREND_H4_H1"}
-        m15 = candles(24, 900, drift=0.01)
+        m15 = candles(48, 900, drift=0.01)
         h1 = candles(12, 3600, drift=0.1)
         original = strategy._closed_at
         cutoffs = []
