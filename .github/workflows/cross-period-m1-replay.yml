@@ -1,0 +1,53 @@
+name: Strict M1 cross-period strategy comparison
+
+on:
+  push:
+    branches:
+      - research/cross-period-m1-20261215
+    paths:
+      - "tools/cross_period_m1_replay.py"
+      - ".github/workflows/cross-period-m1-replay.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/cross-period-m1-20261215
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download archived November and December M1 datasets
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          mkdir -p cross-period-input/nov cross-period-input/dec
+          gh run download 44275593334 --repo m3080830-ops/btc-market-engine --name mexc-m15-consolidation-nov-01-18-44275593334 -D cross-period-input/nov
+          gh run download 49246064987 --repo m3080830-ops/btc-market-engine --name full-week-production-m1-replay -D cross-period-input/dec
+          test -f cross-period-input/nov/BTC_USDT/Min1.csv
+          test -f cross-period-input/nov/ETH_USDT/Min1.csv
+          test -f cross-period-input/dec/backtest-output/BTC_USDT_Min1.csv
+          test -f cross-period-input/dec/backtest-output/ETH_USDT_Min1.csv
+      - name: Pin November strategy snapshot
+        run: |
+          git show 6a967fbeebd9b2fe0329a473f898005eab274936:strategy.py > cross-period-input/strategy_nov.py
+          test -s cross-period-input/strategy_nov.py
+      - name: Run strict chronological M1 replay
+        run: |
+          python -m py_compile strategy.py tools/full_week_m1_production_backtest.py tools/cross_period_m1_replay.py cross-period-input/strategy_nov.py
+          python tools/cross_period_m1_replay.py | tee cross-period-m1-console.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strict-m1-cross-period-comparison
+          path: |
+            backtest-output/cross-period-m1/
+            cross-period-m1-console.txt
+          if-no-files-found: error
+          retention-days: 90
