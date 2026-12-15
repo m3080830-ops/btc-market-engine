@@ -71,7 +71,7 @@ class TrendSwingExpansionTests(unittest.TestCase):
         m15 = flat_rows(120)
         m15[-1] = {
             "time": m15[-1]["time"], "open": 99.8, "high": 101.2,
-            "low": 99.7, "close": 100.8,
+            "low": 99.7, "close": 100.5,
         }
         indicators = (
             [100.0] * len(m15), [100.0] * len(m15),
