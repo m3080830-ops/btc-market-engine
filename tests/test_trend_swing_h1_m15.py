@@ -218,3 +218,5 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+# Research coverage: dual timeframe swing confirmation is gated only on new TREND continuation setups.
