@@ -1,6 +1,7 @@
 name: H4-H1 M1 vs M5 management experiment
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - research/h4-h1-m5-management
