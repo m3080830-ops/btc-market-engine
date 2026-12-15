@@ -40,12 +40,16 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
             "rejected_m15_keys": set(),
             "rejected_any_keys": set(),
             "rejection_reasons": {},
+            "passed_m15_aligned": 0,
+            "passed_m15_neutral": 0,
         }
         strategy.TREND_EXISTING_FILTER_DIAGNOSTICS = {
             "candidate_signals": 0, "passed_h1_filter": 0, "passed_m15_filter": 0,
             "passed_both_filters": 0, "rejected_h1_filter": 0,
             "rejected_m15_filter": 0, "rejected_swing_filter": 0,
             "rejection_reasons": {},
+            "passed_m15_aligned": 0,
+            "passed_m15_neutral": 0,
         }
 
     def test_swing_structure_is_exactly_mirrored_for_long_and_short(self):
