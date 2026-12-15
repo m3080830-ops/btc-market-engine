@@ -133,6 +133,60 @@ class M5ManagementTests(unittest.TestCase):
         experiment.runner.END = 3840
         self.assertIsNone(experiment.replay_fixed_entry(self._trade(), rows, 300))
 
+    def test_trailing_updates_only_at_the_selected_completed_bar_boundary(self):
+        experiment.runner.SL_PROTECT_ACTIVATION_R = 0.5
+        experiment.runner.TRAIL_ACTIVATION_R = 0.7
+        long_position = {
+            "direction": "LONG", "entry": 100.0, "initial_sl": 99.0,
+            "active_sl": 99.0, "max_R": 0.0, "min_R": 0.0,
+            "trail_time": None, "trail_price": None,
+        }
+        short_position = {
+            "direction": "SHORT", "entry": 100.0, "initial_sl": 101.0,
+            "active_sl": 101.0, "max_R": 0.0, "min_R": 0.0,
+            "trail_time": None, "trail_price": None,
+        }
+        long_bar = {
+            "time": 3600, "open": 100.0, "high": 101.1,
+            "low": 99.5, "close": 100.5,
+        }
+        short_bar = {
+            "time": 3600, "open": 100.0, "high": 100.5,
+            "low": 98.9, "close": 99.5,
+        }
+        long_pivots = [{"confirmed_at": 3540, "price": 99.8}]
+        short_pivots = [{"confirmed_at": 3540, "price": 100.2}]
+
+        experiment.update_position_after_management_bar(
+            long_position, long_bar, long_pivots, [], 60
+        )
+        experiment.update_position_after_management_bar(
+            short_position, short_bar, [], short_pivots, 60
+        )
+        self.assertAlmostEqual(long_position["active_sl"], 99.8)
+        self.assertAlmostEqual(short_position["active_sl"], 100.2)
+        self.assertEqual(long_position["trail_time"], 3660)
+        self.assertEqual(short_position["trail_time"], 3660)
+
+        long_position["active_sl"] = 99.0
+        long_position["max_R"] = 0.0
+        long_position["trail_time"] = None
+        short_position["active_sl"] = 101.0
+        short_position["max_R"] = 0.0
+        short_position["trail_time"] = None
+        long_m5_pivots = [{"confirmed_at": 3300, "price": 99.8}]
+        short_m5_pivots = [{"confirmed_at": 3300, "price": 100.2}]
+        experiment.update_position_after_management_bar(
+            long_position, long_bar, long_m5_pivots, [], 300
+        )
+        experiment.update_position_after_management_bar(
+            short_position, short_bar, [], short_m5_pivots, 300
+        )
+        self.assertAlmostEqual(long_position["active_sl"], 99.8)
+        self.assertAlmostEqual(short_position["active_sl"], 100.2)
+        self.assertEqual(long_position["trail_time"], 3900)
+        self.assertEqual(short_position["trail_time"], 3900)
+
     def test_m5_stop_logic_is_mirrored_for_long_and_short(self):
         long_rows = [
             {"time": 3600, "open": 100.0, "high": 100.2, "low": 98.8, "close": 99.5},
