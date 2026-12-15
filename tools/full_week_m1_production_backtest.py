@@ -322,6 +322,11 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, ran
             # another entry. A new decision may occur at the next M1 boundary.
             continue
 
+        # No strategy decision is possible between M15 close boundaries.
+        # Avoid repeatedly filtering all HTF histories on every idle M1 bar.
+        if position is not None or t % 900 != 0:
+            continue
+
         # Decision at t is based on closed M1 history and completed HTF bars.
         h4c = visible(htf["Hour4"], t, "Hour4")
         h1c = visible(htf["Min60"], t, "Min60")
@@ -333,7 +338,7 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, ran
             if any(row["time"] + step > t for row in rows):
                 raise RuntimeError(f"LOOKAHEAD ASSERTION FAILED {symbol} {interval} at {iso(t)}")
 
-        # Count actual closed-H1 counter-reaction veto activations at H1 boundaries.
+        # Count H1 veto activations only at M15 decision boundaries that coincide with an H1 close.
         if t % 3600 == 0 and h4c and h1c:
             context = strategy._h4_context(h4c, rows_are_closed=True)
             bias = context.get("bias")
@@ -342,11 +347,6 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, ran
                     "time_utc": iso(t), "bias": bias,
                     "h1_candle_time_utc": iso(h1c[-1]["time"]),
                 })
-
-        # The production signal is an M15 close event. Only act at that exact
-        # close boundary; do not replay a stale signal in later M1 minutes.
-        if position is not None or t % 900 != 0:
-            continue
         decisions += 1
         setup = strategy.find_latest_setup(
             htf["Hour4"], htf["Min60"], htf["Min15"], htf["Day1"], as_of_ts=t
