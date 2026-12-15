@@ -1210,6 +1210,8 @@ TREND_EXISTING_FILTER_DIAGNOSTICS = {
     "rejection_reasons": {},
     "passed_m15_aligned": 0,
     "passed_m15_neutral": 0,
+    "passed_h1_aligned": 0,
+    "passed_h1_neutral": 0,
 }
 
 
@@ -1222,17 +1224,23 @@ def _trend_existing_structure_allows(signal, h1_rows, m15_rows):
     diag = TREND_EXISTING_FILTER_DIAGNOSTICS
     diag["candidate_signals"] += 1
     state = _trend_swing_structure_allows(h1_rows, m15_rows, signal["direction"])
-    for tf in ("h1", "m15"):
+    h1_failed = bool(state["h1"].get("opposes", False))
+    m15_failed = bool(state["m15"].get("opposes", False))
+    for tf, failed in (("h1", h1_failed), ("m15", m15_failed)):
         item = state[tf]
-        failed = (not item["ok"]) if tf == "h1" else bool(item.get("opposes", False))
         key = "rejected_" + tf + "_filter" if failed else "passed_" + tf + "_filter"
         diag[key] += 1
+        if tf == "h1" and not failed:
+            diag["passed_h1_aligned" if item.get("ok") else "passed_h1_neutral"] += 1
         if tf == "m15" and not failed:
             diag["passed_m15_aligned" if item.get("ok") else "passed_m15_neutral"] += 1
         if failed:
             reason = tf.upper() + ":" + str(item.get("reason", "unknown"))
             diag["rejection_reasons"][reason] = diag["rejection_reasons"].get(reason, 0) + 1
-    if state["ok"]:
+    # Legacy TREND setups are vetoed only by a confirmed opposite structure
+    # on either timeframe. Neutral/micro structure is not treated as a reason
+    # to discard a valid H4/H1 reaction and M15 trigger.
+    if not h1_failed and not m15_failed:
         diag["passed_both_filters"] += 1
         return True
     diag["rejected_swing_filter"] += 1
