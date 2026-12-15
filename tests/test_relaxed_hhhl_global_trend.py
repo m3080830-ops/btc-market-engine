@@ -50,6 +50,8 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
             "rejection_reasons": {},
             "passed_m15_aligned": 0,
             "passed_m15_neutral": 0,
+            "passed_h1_aligned": 0,
+            "passed_h1_neutral": 0,
         }
 
     def test_swing_structure_is_exactly_mirrored_for_long_and_short(self):
@@ -308,6 +310,31 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
             state = strategy._trend_swing_structure_allows(h1, m15, "LONG")
         self.assertFalse(state["ok"])
         self.assertTrue(state["m15"]["opposes"])
+
+
+
+    def test_neutral_h1_and_m15_structure_pass_legacy_trend_gate(self):
+        signal = {"model": "TREND_H4_H1_M15", "direction": "LONG"}
+        neutral_h1 = {"ok": False, "opposes": False, "reason": "neutral_or_micro_swing"}
+        neutral_m15 = {"ok": False, "opposes": False, "reason": "neutral_or_micro_swing"}
+        state = {"ok": False, "h1": neutral_h1, "m15": neutral_m15}
+        with patch.object(strategy, "_trend_swing_structure_allows", return_value=state):
+            self.assertTrue(strategy._trend_existing_structure_allows(signal, candles(80, 3600), candles(140, 900)))
+        diag = strategy.TREND_EXISTING_FILTER_DIAGNOSTICS
+        self.assertEqual(diag["passed_both_filters"], 1)
+        self.assertEqual(diag["passed_h1_neutral"], 1)
+        self.assertEqual(diag["passed_m15_neutral"], 1)
+
+    def test_confirmed_opposing_h1_structure_vetoes_legacy_trend_gate(self):
+        signal = {"model": "TREND_H4_H1_M15", "direction": "SHORT"}
+        opposing_h1 = {"ok": False, "opposes": True, "reason": "opposing_confirmed_structure"}
+        neutral_m15 = {"ok": False, "opposes": False, "reason": "neutral_or_micro_swing"}
+        state = {"ok": False, "h1": opposing_h1, "m15": neutral_m15}
+        with patch.object(strategy, "_trend_swing_structure_allows", return_value=state):
+            self.assertFalse(strategy._trend_existing_structure_allows(signal, candles(80, 3600), candles(140, 900)))
+        diag = strategy.TREND_EXISTING_FILTER_DIAGNOSTICS
+        self.assertEqual(diag["rejected_h1_filter"], 1)
+        self.assertEqual(diag["rejected_swing_filter"], 1)
 
 
 
