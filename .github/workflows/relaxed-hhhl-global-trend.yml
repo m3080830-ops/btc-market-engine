@@ -8,6 +8,7 @@ on:
       - "strategy.py"
       - "tests/**"
       - "tools/relaxed_hhhl_m1_replay.py"
+      - "tools/full_week_m1_production_backtest.py"
       - ".github/workflows/relaxed-hhhl-global-trend.yml"
 permissions:
   contents: read
