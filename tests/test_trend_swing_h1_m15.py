@@ -43,12 +43,12 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
     def test_swing_structure_is_exactly_mirrored_for_long_and_short(self):
         rows = candles(40, step=3600)
         long_levels = {
-            "high": [(10, 110.0), (20, 112.0)],
-            "low": [(11, 100.0), (21, 102.0)],
+            "high": [(20, 110.0), (30, 112.0)],
+            "low": [(21, 100.0), (31, 102.0)],
         }
         short_levels = {
-            "high": [(10, 112.0), (20, 110.0)],
-            "low": [(11, 102.0), (21, 100.0)],
+            "high": [(20, 112.0), (30, 110.0)],
+            "low": [(21, 102.0), (31, 100.0)],
         }
         with patch.object(strategy, "_atr", return_value=[10.0] * len(rows)):
             with patch.object(strategy, "_confirmed_structure_swings",
@@ -61,8 +61,8 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
     def test_m15_micro_swing_noise_is_rejected_with_shared_atr_threshold(self):
         rows = candles(50, step=900)
         levels = {
-            "high": [(10, 110.0), (20, 111.0)],
-            "low": [(11, 100.0), (21, 102.0)],
+            "high": [(30, 110.0), (40, 111.0)],
+            "low": [(31, 100.0), (41, 102.0)],
         }
         with patch.object(strategy, "_atr", return_value=[10.0] * len(rows)), \
              patch.object(strategy, "_confirmed_structure_swings",
@@ -201,7 +201,7 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
                 "signal_time": signal_time,
                 "model": "TREND_H4_H1_M15_SWING_CONTINUATION",
             }
-            levels = ([96.0], [104.0]) if direction == "LONG" else ([96.0], [104.0])
+            levels = ([96.0], [106.0]) if direction == "LONG" else ([94.0], [104.0])
             with patch.object(strategy, "_swing_levels", return_value=levels):
                 sl = strategy.choose_structural_sl([], rows_with_next, setup, symbol="BTC_USDT")
                 self.assertIsNotNone(sl, direction)
