@@ -1196,7 +1196,7 @@ def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None):
     symbol_name = str(symbol or "").upper()
     is_major = "BTC" in symbol_name or "ETH" in symbol_name
     percent_distance = 0.005 * price if is_major else 0.0
-    decision_time = signal_time + 900
+    decision_time = signal_time + int(setup.get("signal_timeframe_seconds", 900))
 
     # Include the signal candle itself, but never a candle that was still
     # forming at the decision boundary (or any later candle).
@@ -1306,7 +1306,7 @@ def planned_trade(h1_rows, m15_rows, setup, entry_price, sl):
         return None
     signal_time = _normalize_timestamp(setup["signal_time"])
     h1_rows, m15_rows = _normalize_rows(h1_rows), _normalize_rows(m15_rows)
-    decision_time = signal_time + 900
+    decision_time = signal_time + int(setup.get("signal_timeframe_seconds", 900))
     entry_price, sl = float(entry_price), float(sl)
     risk = abs(entry_price - sl)
     if risk <= 0:
