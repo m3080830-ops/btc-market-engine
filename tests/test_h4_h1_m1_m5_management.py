@@ -32,14 +32,14 @@ def mirror(rows, axis=300.0):
 
 class H1ContinuationTests(unittest.TestCase):
     def test_h1_continuation_breakout_is_long_short_symmetric(self):
-        rows = candles(70, 3600, drift=0.3)
+        rows = candles(70, 3600, drift=0.05)
         prior_close = rows[-1]["close"]
         rows[-1] = {
             "time": rows[-1]["time"],
-            "open": prior_close + 0.1,
-            "close": prior_close + 1.7,
-            "high": prior_close + 1.8,
-            "low": prior_close,
+            "open": prior_close + 0.05,
+            "close": prior_close + 0.6,
+            "high": prior_close + 0.7,
+            "low": prior_close - 0.05,
         }
         long_result = strategy._h1_continuation_reaction(rows, "LONG")
         short_result = strategy._h1_continuation_reaction(mirror(rows), "SHORT")
