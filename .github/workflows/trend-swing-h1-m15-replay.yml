@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - research/trend-swing-h1-m15-iter3
+      - research/nov-hhhl-m15-replay
     paths:
       - "strategy.py"
       - "tests/**"
@@ -38,7 +38,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p backtest-input/archive backtest-input
-          gh run download 49246064987 --repo m3080830-ops/btc-market-engine --name full-week-production-m1-replay -D backtest-input/archive
+          gh run download 44275593334 --repo m3080830-ops/btc-market-engine --name mexc-m15-consolidation-nov-01-18-44275593334 -D /tmp/nov-data
+          mkdir -p backtest-input/archive/backtest-output
+          cp /tmp/nov-data/BTC_USDT/Min1.csv backtest-input/archive/backtest-output/BTC_USDT_Min1.csv
+          cp /tmp/nov-data/ETH_USDT/Min1.csv backtest-input/archive/backtest-output/ETH_USDT_Min1.csv
+          cp /tmp/nov-data/BTC_USDT/Min15.csv backtest-input/archive/backtest-output/BTC_USDT_Min15.csv
+          cp /tmp/nov-data/ETH_USDT/Min15.csv backtest-input/archive/backtest-output/ETH_USDT_Min15.csv
+          cp /tmp/nov-data/BTC_USDT/Min60.csv backtest-input/archive/backtest-output/BTC_USDT_Min60.csv
+          cp /tmp/nov-data/ETH_USDT/Min60.csv backtest-input/archive/backtest-output/ETH_USDT_Min60.csv
+          cp /tmp/nov-data/BTC_USDT/Hour4.csv backtest-input/archive/backtest-output/BTC_USDT_Hour4.csv
+          cp /tmp/nov-data/ETH_USDT/Hour4.csv backtest-input/archive/backtest-output/ETH_USDT_Hour4.csv
+          cp /tmp/nov-data/BTC_USDT/Day1.csv backtest-input/archive/backtest-output/BTC_USDT_Day1.csv
+          cp /tmp/nov-data/ETH_USDT/Day1.csv backtest-input/archive/backtest-output/ETH_USDT_Day1.csv
           git show dfa127737915ac64dafdfd982cb5efbe0aeba591:strategy.py > backtest-input/strategy_iteration_3.py
           test -f backtest-input/archive/backtest-output/BTC_USDT_Min1.csv
           test -f backtest-input/archive/backtest-output/ETH_USDT_Min1.csv
@@ -50,7 +61,7 @@ jobs:
           gh run download 49509937642 --repo m3080830-ops/btc-market-engine --name h4-h1-decision-experiment-results -D /tmp/h4-h1-audit
           cp /tmp/h4-h1-audit/backtest-output/h4-h1-decision-comparison/*_experimental_h4_h1_trades.csv backtest-output/h4_h1_audit/
           cp /tmp/h4-h1-audit/backtest-output/h4-h1-decision-comparison/h4_h1_decision_comparison.json backtest-output/h4_h1_audit/
-      - name: Run same-data iteration 3 vs dual H1 M15 swing replay
+      - name: Run same-data November iteration 3 vs dual H1 M15 swing replay
         run: |
           python tools/trend_swing_h1_m15_replay.py | tee trend-swing-h1-m15-console.txt
       - uses: actions/upload-artifact@v4
