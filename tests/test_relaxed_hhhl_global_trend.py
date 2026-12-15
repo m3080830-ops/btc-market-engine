@@ -214,7 +214,7 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
         swing_bad = {
             "ok": False,
             "h1": {"ok": False, "reason": "micro"},
-            "m15": {"ok": False, "reason": "micro"},
+            "m15": {"ok": False, "opposes": True, "reason": "opposing_confirmed_structure"},
         }
         with patch.object(strategy, "_lower_timeframe_regime_state", return_value={
             "state": "TREND", "direction": "LONG"
