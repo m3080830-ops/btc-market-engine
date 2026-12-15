@@ -44,3 +44,5 @@ def main():
  with open(os.path.join(OUT,"trend_swing_h1_m15_comparison.json"),"w") as f:json.dump(out,f,indent=2)
  print(json.dumps(out,indent=2))
 if __name__=="__main__":main()
+
+# November replay uses the archived 2026-11-01 through 2026-11-18 09:24 UTC M1 window.
