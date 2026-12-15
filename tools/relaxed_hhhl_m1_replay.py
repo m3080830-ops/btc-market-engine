@@ -150,6 +150,8 @@ def main():
    "pivot_confirmation":"2 left + 2 right fully closed bars; pivots usable only after both right bars close",
    "minimum_swing_delta":"0.05 * ATR(14), common H1/M15",
    "pivot_freshness":"24 fully closed candles since pivot confirmation, common H1/M15",
+   "legacy_trend_filter":"veto only if H1 or M15 has confirmed opposing structure; neutral/micro structure passes",
+   "additional_continuation_filter":"H1 directional structure required; M15 neutral/micro passes and confirmed opposition vetoes",
    "R":"abs(entry - initial_sl)","MIN_RR":1.0,"minimum_SL_distance":"0.5% common BTC/ETH",
    "fees":"taker 0.08% per side","slippage":"5 bps per side model",
    "open_position_management":"unchanged; protection and trailing logic unmodified",
