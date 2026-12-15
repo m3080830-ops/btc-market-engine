@@ -913,6 +913,116 @@ def _d1_ema50_conflict(d1_rows, direction, price, signal_time, rows_are_closed=F
     return False
 
 
+# Experimental entry-only expansion. Position management and trailing are untouched.
+TREND_SWING_DIAGNOSTICS = {
+    "candidate_signals": 0,
+    "passed_swing_filter": 0,
+    "rejected_swing_filter": 0,
+    "seen_signal_keys": set(),
+}
+
+
+def _trend_swing_structure_allows(h1_rows, direction, min_swing_atr=0.15):
+    """
+    Require confirmed H1 HH+HL for LONG or LH+LL for SHORT.
+    Two right-side H1 candles must already be closed. Small swing changes
+    below 0.15 H1 ATR(14) are treated as micro-noise, identically by side
+    and symbol. Callers must pass only candles closed at decision time.
+    """
+    if direction not in ("LONG", "SHORT") or len(h1_rows) < 30:
+        return False
+    atr_values = _atr(h1_rows, 14)
+    if not atr_values or atr_values[-1] <= 0:
+        return False
+    threshold = max(
+        float(atr_values[-1]) * float(min_swing_atr),
+        abs(float(h1_rows[-1]["close"])) * 0.0001,
+    )
+    highs = _confirmed_structure_swings(h1_rows, "high")
+    lows = _confirmed_structure_swings(h1_rows, "low")
+    if len(highs) < 2 or len(lows) < 2:
+        return False
+    high_delta = float(highs[-1][1]) - float(highs[-2][1])
+    low_delta = float(lows[-1][1]) - float(lows[-2][1])
+    if direction == "LONG":
+        return high_delta >= threshold and low_delta >= threshold
+    return high_delta <= -threshold and low_delta <= -threshold
+
+
+def _trend_continuation_signal(h1_rows, m15_rows, direction, d1_rows=None):
+    """
+    Additional TREND opportunity: a fresh M15 EMA9/18 pullback/reclaim while
+    H1 and M15 remain aligned in TREND. It does not require a new H1 reaction.
+    The H1 swing filter is evaluated only on already-closed candles.
+    """
+    if len(h1_rows) < 60 or len(m15_rows) < 120:
+        return None
+    state = _lower_timeframe_regime_state(h1_rows, m15_rows)
+    if state.get("state") != "TREND" or state.get("direction") != direction:
+        return None
+
+    e9, e18, e50, e100, av = _ema_state(m15_rows)
+    i = len(m15_rows) - 1
+    candle = m15_rows[i]
+    atr_value = float(av[i])
+    if atr_value <= 0:
+        return None
+    zone_low, zone_high = min(e9[i], e18[i]), max(e9[i], e18[i])
+    touched_fast_zone = (
+        float(candle["low"]) <= zone_high + 0.20 * atr_value
+        and float(candle["high"]) >= zone_low - 0.20 * atr_value
+    )
+    if not touched_fast_zone:
+        return None
+    if not _m15_fast_ema_confirms(candle, direction, e9[i], e18[i]):
+        return None
+    if abs(float(candle["close"]) - float(e18[i])) > 0.65 * atr_value:
+        return None
+    if not _trend_pullback_quality(m15_rows, i, direction, atr_value):
+        return None
+
+    pa = price_action(candle, m15_rows[:-1], direction)
+    opposite = "SHORT" if direction == "LONG" else "LONG"
+    opposite_pa = price_action(candle, m15_rows[:-1], opposite)
+    if not (pa.get("ok") and pa.get("signals")):
+        return None
+    if opposite_pa.get("ok") and opposite_pa.get("signals"):
+        return None
+
+    key = (direction, int(candle["time"]))
+    if key not in TREND_SWING_DIAGNOSTICS["seen_signal_keys"]:
+        TREND_SWING_DIAGNOSTICS["seen_signal_keys"].add(key)
+        TREND_SWING_DIAGNOSTICS["candidate_signals"] += 1
+    if not _trend_swing_structure_allows(h1_rows, direction):
+        if key not in TREND_SWING_DIAGNOSTICS.setdefault("rejected_signal_keys", set()):
+            TREND_SWING_DIAGNOSTICS["rejected_signal_keys"].add(key)
+            TREND_SWING_DIAGNOSTICS["rejected_swing_filter"] += 1
+        return None
+    if key not in TREND_SWING_DIAGNOSTICS.setdefault("passed_signal_keys", set()):
+        TREND_SWING_DIAGNOSTICS["passed_signal_keys"].add(key)
+        TREND_SWING_DIAGNOSTICS["passed_swing_filter"] += 1
+
+    if _d1_ema50_conflict(
+        d1_rows or [], direction, float(candle["close"]),
+        int(candle["time"]), rows_are_closed=True
+    ):
+        return None
+    return {
+        "signal_time": int(candle["time"]),
+        "direction": direction,
+        "price": float(candle["close"]),
+        "model": "TREND_H4_H1_M15_CONTINUATION",
+        "pa": pa.get("signals", []),
+        "ema9": e9[i],
+        "ema18": e18[i],
+        "ema50": e50[i],
+        "ema100": e100[i],
+        "h4_bias": direction,
+        "h4_strength": "ALIGNED",
+        "h1_level_type": "H1_SWING_CONTINUATION",
+    }
+
+
 def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None, rows_are_closed=False):
     h4 = _h4_context(h4_rows, rows_are_closed=rows_are_closed)
     if h4["bias"] is None:
@@ -939,7 +1049,7 @@ def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None, rows_are_closed=Fals
         return None
     h1_setup = _find_h1_setup_before(h1_rows, r15[-1]["time"], direction, rows_are_closed=rows_are_closed)
     if not h1_setup:
-        return None
+        return _trend_continuation_signal(h1_closed, r15, direction, d1_rows)
     if h1_setup.get("level_type") == "EMA9_18":
         anchor_low, anchor_high = min(h1_setup["ema9"], h1_setup["ema18"]), max(h1_setup["ema9"], h1_setup["ema18"])
     elif h1_setup.get("level_type") == "EMA50":
@@ -949,7 +1059,8 @@ def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None, rows_are_closed=Fals
         if level is None: return None
         anchor_low = anchor_high = level
     trigger = _m15_trigger(r15, direction, h1_setup["signal_time"], anchor_low=anchor_low, anchor_high=anchor_high, max_bars=4)
-    if not trigger: return None
+    if not trigger:
+        return _trend_continuation_signal(h1_closed, r15, direction, d1_rows)
     if _d1_ema50_conflict(d1_rows, direction, trigger["price"], trigger["signal_time"], rows_are_closed=rows_are_closed):
         return None
     trigger["model"] = "TREND_H4_H1_M15"
