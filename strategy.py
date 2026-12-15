@@ -1015,6 +1015,7 @@ TREND_SWING_FILTER_DIAGNOSTICS = {
     "rejected_h1_keys": set(),
     "rejected_m15_keys": set(),
     "rejected_any_keys": set(),
+    "rejection_reasons": {},
 }
 
 
@@ -1145,6 +1146,10 @@ def _trend_continuation_signal(h1_rows, m15_rows, direction, d1_rows=None, rows_
     if m15_failed and key not in diag["rejected_m15_keys"]:
         diag["rejected_m15_keys"].add(key)
         diag["rejected_m15_filter"] += 1
+    for tf, failed in (("H1", h1_failed), ("M15", m15_failed)):
+        if failed:
+            reason = tf + ":" + str(swing[tf.lower()].get("reason", "unknown"))
+            diag["rejection_reasons"][reason] = diag["rejection_reasons"].get(reason, 0) + 1
     if h1_failed or m15_failed:
         if key not in diag["rejected_any_keys"]:
             diag["rejected_any_keys"].add(key)
@@ -1287,6 +1292,7 @@ def find_historical_setups(h4_rows, h1_rows, m15_rows, d1_rows=None):
         signal = _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True)
         if signal is not None:
             if not _variant_c_allows(signal,m15c): continue
+            if not _trend_existing_structure_allows(signal,h1c,m15c): continue
         else:
             signal = _range_signal(h4c,h1c,m15c,rows_are_closed=True)
         if signal is None: continue
