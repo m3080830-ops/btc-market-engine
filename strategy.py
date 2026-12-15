@@ -1014,6 +1014,7 @@ TREND_SWING_FILTER_DIAGNOSTICS = {
     "passed_both_keys": set(),
     "rejected_h1_keys": set(),
     "rejected_m15_keys": set(),
+    "rejected_any_keys": set(),
 }
 
 
@@ -1136,16 +1137,17 @@ def _trend_continuation_signal(h1_rows, m15_rows, direction, d1_rows=None, rows_
     if swing["m15"]["ok"] and key not in diag["passed_m15_keys"]:
         diag["passed_m15_keys"].add(key)
         diag["passed_m15_filter"] += 1
-    if not swing["h1"]["ok"]:
-        if key not in diag["rejected_h1_keys"]:
-            diag["rejected_h1_keys"].add(key)
-            diag["rejected_h1_filter"] += 1
-            diag["rejected_swing_filter"] += 1
-        return None
-    if not swing["m15"]["ok"]:
-        if key not in diag["rejected_m15_keys"]:
-            diag["rejected_m15_keys"].add(key)
-            diag["rejected_m15_filter"] += 1
+    h1_failed = not swing["h1"]["ok"]
+    m15_failed = not swing["m15"]["ok"]
+    if h1_failed and key not in diag["rejected_h1_keys"]:
+        diag["rejected_h1_keys"].add(key)
+        diag["rejected_h1_filter"] += 1
+    if m15_failed and key not in diag["rejected_m15_keys"]:
+        diag["rejected_m15_keys"].add(key)
+        diag["rejected_m15_filter"] += 1
+    if h1_failed or m15_failed:
+        if key not in diag["rejected_any_keys"]:
+            diag["rejected_any_keys"].add(key)
             diag["rejected_swing_filter"] += 1
         return None
     if key not in diag["passed_both_keys"]:
