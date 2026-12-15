@@ -83,9 +83,9 @@ class H4H1DecisionTests(unittest.TestCase):
         })
 
     def test_planned_trade_h1_boundary_includes_only_completed_levels(self):
-        setup = {"signal_time": 0, "signal_timeframe_seconds": 3600,
+        setup = {"signal_time": 36000, "signal_timeframe_seconds": 3600,
                  "direction": "LONG"}
-        m15 = candles(12, 900)
+        m15 = candles(48, 900)
         h1 = candles(12, 3600)
         seen = []
 
@@ -100,7 +100,7 @@ class H4H1DecisionTests(unittest.TestCase):
         self.assertEqual(plan["rr"], 2.0)
 
     def test_choose_structural_sl_uses_h1_close_boundary(self):
-        setup = {"signal_time": 0, "signal_timeframe_seconds": 3600,
+        setup = {"signal_time": 36000, "signal_timeframe_seconds": 3600,
                  "direction": "LONG", "price": 100.0, "model": "TREND_H4_H1"}
         m15 = candles(48, 900, drift=0.01)
         h1 = candles(12, 3600, drift=0.1)
