@@ -1029,36 +1029,39 @@ def _swing_structure_state(rows, direction, min_atr_fraction=0.05, max_pivot_age
     two candles are themselves fully closed and present in rows.
     """
     if direction not in ("LONG", "SHORT") or len(rows) < 30:
-        return {"ok": False, "reason": "insufficient_rows"}
+        return {"ok": False, "opposes": False, "reason": "insufficient_rows"}
     atr_values = _atr(rows, 14)
     atr_value = float(atr_values[-1]) if atr_values else 0.0
     if atr_value <= 0:
-        return {"ok": False, "reason": "invalid_atr"}
+        return {"ok": False, "opposes": False, "reason": "invalid_atr"}
     last_close = abs(float(rows[-1]["close"]))
     threshold = max(atr_value * float(min_atr_fraction), last_close * 0.0001)
 
     highs = _confirmed_structure_swings(rows, "high")
     lows = _confirmed_structure_swings(rows, "low")
     if len(highs) < 2 or len(lows) < 2:
-        return {"ok": False, "reason": "insufficient_confirmed_swings"}
+        return {"ok": False, "opposes": False, "reason": "insufficient_confirmed_swings"}
 
     latest_highs = highs[-2:]
     latest_lows = lows[-2:]
     latest_pivot_index = max(latest_highs[-1][0], latest_lows[-1][0])
     pivot_age = len(rows) - 1 - (latest_pivot_index + 2)
     if pivot_age > int(max_pivot_age):
-        return {"ok": False, "reason": "stale_structure", "pivot_age": pivot_age,
+        return {"ok": False, "opposes": False, "reason": "stale_structure", "pivot_age": pivot_age,
                 "max_pivot_age": int(max_pivot_age)}
 
     high_delta = float(latest_highs[-1][1]) - float(latest_highs[-2][1])
     low_delta = float(latest_lows[-1][1]) - float(latest_lows[-2][1])
     if direction == "LONG":
         ok = high_delta >= threshold and low_delta >= threshold
+        opposes = high_delta <= -threshold and low_delta <= -threshold
     else:
         ok = high_delta <= -threshold and low_delta <= -threshold
+        opposes = high_delta >= threshold and low_delta >= threshold
     return {
         "ok": bool(ok),
-        "reason": "confirmed_directional_structure" if ok else "opposite_or_micro_swing",
+        "opposes": bool(opposes),
+        "reason": "confirmed_directional_structure" if ok else ("opposing_confirmed_structure" if opposes else "neutral_or_micro_swing"),
         "high_delta": high_delta,
         "low_delta": low_delta,
         "threshold": threshold,
@@ -1081,8 +1084,11 @@ def _trend_swing_structure_allows(h1_rows, m15_rows, direction, signal_time=None
         m15_rows = _closed_at(m15_rows, 900, boundary)
     h1_state = _swing_structure_state(h1_rows, direction, 0.05, 24)
     m15_state = _swing_structure_state(m15_rows, direction, 0.05, 24)
+    # H1 must confirm directional structure. M15 is a veto, not a hard
+    # positive gate: a neutral/micro M15 pullback is allowed, but a confirmed
+    # opposite HH/HL sequence is not. This avoids rejecting normal retests.
     return {
-        "ok": bool(h1_state["ok"] and m15_state["ok"]),
+        "ok": bool(h1_state["ok"] and not m15_state.get("opposes", False)),
         "h1": h1_state,
         "m15": m15_state,
     }
@@ -1139,11 +1145,11 @@ def _trend_continuation_signal(h1_rows, m15_rows, direction, d1_rows=None, rows_
     if swing["h1"]["ok"] and key not in diag["passed_h1_keys"]:
         diag["passed_h1_keys"].add(key)
         diag["passed_h1_filter"] += 1
-    if swing["m15"]["ok"] and key not in diag["passed_m15_keys"]:
+    if not swing["m15"].get("opposes", False) and key not in diag["passed_m15_keys"]:
         diag["passed_m15_keys"].add(key)
         diag["passed_m15_filter"] += 1
     h1_failed = not swing["h1"]["ok"]
-    m15_failed = not swing["m15"]["ok"]
+    m15_failed = bool(swing["m15"].get("opposes", False))
     if h1_failed and key not in diag["rejected_h1_keys"]:
         diag["rejected_h1_keys"].add(key)
         diag["rejected_h1_filter"] += 1
@@ -1209,9 +1215,10 @@ def _trend_existing_structure_allows(signal, h1_rows, m15_rows):
     state = _trend_swing_structure_allows(h1_rows, m15_rows, signal["direction"])
     for tf in ("h1", "m15"):
         item = state[tf]
-        key = "passed_" + tf + "_filter" if item["ok"] else "rejected_" + tf + "_filter"
+        failed = (not item["ok"]) if tf == "h1" else bool(item.get("opposes", False))
+        key = "rejected_" + tf + "_filter" if failed else "passed_" + tf + "_filter"
         diag[key] += 1
-        if not item["ok"]:
+        if failed:
             reason = tf.upper() + ":" + str(item.get("reason", "unknown"))
             diag["rejection_reasons"][reason] = diag["rejection_reasons"].get(reason, 0) + 1
     if state["ok"]:
