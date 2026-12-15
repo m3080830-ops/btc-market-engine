@@ -90,8 +90,8 @@ class M5ManagementTests(unittest.TestCase):
             "setup_model": "TREND_H4_H1",
             "min_sl_pct_applied": 0.005,
             "direction": direction,
-            "signal_time_utc": "2026-01-01T01:00:00+00:00",
-            "entry_time_utc": "2026-01-01T01:00:00+00:00",
+            "signal_time_utc": experiment.runner.iso(3600),
+            "entry_time_utc": experiment.runner.iso(3600),
             "entry": entry,
             "initial_sl": sl,
             "planned_target_R": 1.5,
@@ -118,8 +118,8 @@ class M5ManagementTests(unittest.TestCase):
         trade = self._trade()
         m1 = experiment.replay_fixed_entry(trade, rows, 60)
         m5 = experiment.replay_fixed_entry(trade, rows, 300)
-        self.assertEqual(m1["exit_time_utc"], "2026-01-01T01:01:00+00:00")
-        self.assertEqual(m5["exit_time_utc"], "2026-01-01T01:05:00+00:00")
+        self.assertEqual(m1["exit_time_utc"], experiment.runner.iso(3660))
+        self.assertEqual(m5["exit_time_utc"], experiment.runner.iso(3900))
         self.assertEqual(m1["exit_reason"], "SL")
         self.assertEqual(m5["exit_reason"], "SL")
 
@@ -143,7 +143,7 @@ class M5ManagementTests(unittest.TestCase):
         ]
         short_rows = mirror(long_rows, axis=200.0)
         experiment.runner.END = 3900
-        long_result = experiment.replay_fixed_entry(self._trade("LONG", 100.0, 101.0), short_rows if False else long_rows, 300)
+        long_result = experiment.replay_fixed_entry(self._trade("LONG", 100.0, 99.0), long_rows, 300)
         short_result = experiment.replay_fixed_entry(self._trade("SHORT", 100.0, 101.0), short_rows, 300)
         self.assertEqual(long_result["exit_reason"], short_result["exit_reason"])
         self.assertAlmostEqual(long_result["gross_R"], short_result["gross_R"], places=8)
