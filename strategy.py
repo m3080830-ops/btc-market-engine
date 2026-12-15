@@ -983,6 +983,82 @@ def _h1_structure_confirms(rows, direction):
     )
 
 
+def _h1_continuation_reaction(rows, direction):
+    """H1 continuation/breakout PA after a completed candle, without M15 trigger.
+
+    Structure and EMA alignment are measured on the candles preceding the
+    signal candle. The signal candle must then show directional PA and either
+    break the prior eight-candle structure or continue beyond EMA18. Rules
+    are mirrored exactly for LONG and SHORT.
+    """
+    r = list(rows or [])
+    if direction not in ("LONG", "SHORT") or len(r) < 61:
+        return None
+
+    prior = r[:-1]
+    signal = r[-1]
+    e9, e18, e50, e100, av = _ema_state(r)
+    i = len(r) - 1
+    atr = av[i]
+    if atr <= 0:
+        return None
+
+    pa = price_action(signal, prior, direction)
+    if not pa.get("ok"):
+        return None
+
+    prior_window = prior[-8:]
+    if len(prior_window) < 8:
+        return None
+
+    if direction == "LONG":
+        boundary = max(row["high"] for row in prior_window)
+        breakout = signal["close"] > boundary
+        continuation = (
+            signal["close"] > e18[i]
+            and signal["close"] > signal["open"]
+            and signal["close"] > prior[-1]["close"]
+        )
+        aligned = e9[i] > e18[i] and e18[i] > e50[i]
+        level = boundary if breakout else e18[i]
+    else:
+        boundary = min(row["low"] for row in prior_window)
+        breakout = signal["close"] < boundary
+        continuation = (
+            signal["close"] < e18[i]
+            and signal["close"] < signal["open"]
+            and signal["close"] < prior[-1]["close"]
+        )
+        aligned = e9[i] < e18[i] and e18[i] < e50[i]
+        level = boundary if breakout else e18[i]
+
+    # A breakout must be a genuine directional PA event. A continuation
+    # requires the same PA plus a close beyond EMA18 and prior close.
+    if not aligned or not (breakout or continuation):
+        return None
+    if not ({"IMPULSE", "MICRO_BOS", "ENGULFING"} & set(pa.get("signals", []))):
+        return None
+
+    # Reject exhausted entries too far from the fast EMA zone. This is a
+    # shared ATR-scaled rule and is direction-neutral.
+    if abs(signal["close"] - e18[i]) > 1.25 * atr:
+        return None
+
+    return {
+        "signal_time": signal["time"],
+        "direction": direction,
+        "price": signal["close"],
+        "pa": pa["signals"],
+        "ema9": e9[i],
+        "ema18": e18[i],
+        "ema50": e50[i],
+        "ema100": e100[i],
+        "level_type": "H1_STRUCTURE_BREAKOUT" if breakout else "H1_EMA18_CONTINUATION",
+        "level": level,
+        "entry_trigger": "STRUCTURE_CONTINUATION",
+    }
+
+
 def find_latest_setup_h1(h4_rows, h1_rows, m15_rows, d1_rows=None, as_of_ts=None):
     """H4 context + H1 PA/structure trigger; M15 is not an entry trigger.
 
@@ -1010,7 +1086,11 @@ def find_latest_setup_h1(h4_rows, h1_rows, m15_rows, d1_rows=None, as_of_ts=None
             return None
         if _h1_counter_reaction_veto(h1c, bias):
             return None
+        # Prefer an EMA-zone retest when present; otherwise accept a
+        # structurally confirmed continuation / breakout with directional PA.
         reaction = _h1_reaction(h1c, bias)
+        if not reaction:
+            reaction = _h1_continuation_reaction(h1c, bias)
         if not reaction:
             return None
         if _d1_ema50_conflict(
