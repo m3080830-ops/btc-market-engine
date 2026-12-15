@@ -42,6 +42,7 @@ def empty_diag():
   "candidate_signals":0,"passed_h1_filter":0,"passed_m15_filter":0,
   "passed_both_filters":0,"rejected_h1_filter":0,"rejected_m15_filter":0,
   "rejected_swing_filter":0,"rejection_reasons":{},
+  "passed_m15_aligned":0,"passed_m15_neutral":0,
   "seen_signal_keys":set(),"passed_h1_keys":set(),"passed_m15_keys":set(),
   "passed_both_keys":set(),"rejected_h1_keys":set(),"rejected_m15_keys":set(),
   "rejected_any_keys":set(),
