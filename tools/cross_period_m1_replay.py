@@ -101,10 +101,17 @@ def adapt_legacy(mod):
 
     def latest(h4, h1, m15, d1=None, as_of_ts=None):
         t = int(as_of_ts)
-        h4x = append_sentinel(h4, 14400, (t // 14400) * 14400)
-        h1x = append_sentinel(h1, 3600, (t // 3600) * 3600)
-        m15x = append_sentinel(m15, 900, t)
-        d1x = append_sentinel(d1, 86400, (t // 86400) * 86400) if d1 else None
+        # Critical: runner passes the full archive. Clip every timeframe to
+        # candles whose complete interval ended by decision boundary t BEFORE
+        # adding the legacy forming-candle sentinel. Never expose future rows.
+        h4c = [x for x in h4 if int(x["time"]) + 14400 <= t]
+        h1c = [x for x in h1 if int(x["time"]) + 3600 <= t]
+        m15c = [x for x in m15 if int(x["time"]) + 900 <= t]
+        d1c = [x for x in d1 if int(x["time"]) + 86400 <= t] if d1 else None
+        h4x = append_sentinel(h4c, 14400, (t // 14400) * 14400)
+        h1x = append_sentinel(h1c, 3600, (t // 3600) * 3600)
+        m15x = append_sentinel(m15c, 900, t)
+        d1x = append_sentinel(d1c, 86400, (t // 86400) * 86400) if d1c else None
         return original_latest(h4x, h1x, m15x, d1x)
 
     # These helpers are called by the legacy strategy with an already-closed
