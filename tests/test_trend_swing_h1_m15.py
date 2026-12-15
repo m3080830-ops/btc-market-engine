@@ -38,6 +38,7 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
             "passed_both_keys": set(),
             "rejected_h1_keys": set(),
             "rejected_m15_keys": set(),
+            "rejected_any_keys": set(),
         }
 
     def test_swing_structure_is_exactly_mirrored_for_long_and_short(self):
@@ -184,6 +185,39 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
         self.assertEqual(diag["candidate_signals"], 1)
         self.assertEqual(diag["passed_h1_filter"], 1)
         self.assertEqual(diag["passed_m15_filter"], 0)
+        self.assertEqual(diag["rejected_m15_filter"], 1)
+        self.assertEqual(diag["rejected_swing_filter"], 1)
+
+    def test_both_failed_timeframes_are_counted_but_candidate_rejected_once(self):
+        h1 = candles(80, step=3600)
+        m15 = candles(140, step=900)
+        m15[-1] = {
+            "time": m15[-1]["time"], "open": 99.8, "high": 101.2,
+            "low": 99.7, "close": 100.5,
+        }
+        indicators = (
+            [100.0] * len(m15), [100.0] * len(m15),
+            [100.0] * len(m15), [100.0] * len(m15),
+            [1.0] * len(m15),
+        )
+        swing_bad = {
+            "ok": False,
+            "h1": {"ok": False, "reason": "micro"},
+            "m15": {"ok": False, "reason": "micro"},
+        }
+        with patch.object(strategy, "_lower_timeframe_regime_state", return_value={
+            "state": "TREND", "direction": "LONG"
+        }), patch.object(strategy, "_ema_state", return_value=indicators), \
+             patch.object(strategy, "_m15_fast_ema_confirms", return_value=True), \
+             patch.object(strategy, "_trend_pullback_quality", return_value=True), \
+             patch.object(strategy, "price_action", side_effect=[
+                 {"ok": True, "signals": ["REJECTION"]},
+                 {"ok": False, "signals": []},
+             ]), patch.object(strategy, "_trend_swing_structure_allows", return_value=swing_bad):
+            setup = strategy._trend_continuation_signal(h1, m15, "LONG", [])
+        self.assertIsNone(setup)
+        diag = strategy.TREND_SWING_FILTER_DIAGNOSTICS
+        self.assertEqual(diag["rejected_h1_filter"], 1)
         self.assertEqual(diag["rejected_m15_filter"], 1)
         self.assertEqual(diag["rejected_swing_filter"], 1)
 
