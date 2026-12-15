@@ -114,19 +114,14 @@ def adapt_legacy(mod):
         d1x = append_sentinel(d1c, 86400, (t // 86400) * 86400) if d1c else None
         return original_latest(h4x, h1x, m15x, d1x)
 
-    # These helpers are called by the legacy strategy with an already-closed
-    # prefix; restore its expected "last row is forming" calling convention.
-    mod._h1_reaction = lambda rows, direction: original_h1_reaction(
-        append_sentinel(rows, 3600), direction)
-    mod._h1_range_reaction = lambda rows: original_h1_range(
-        append_sentinel(rows, 3600))
+    # find_latest_setup already receives synthetic sentinels. Do not append
+    # another one inside helpers: that would expose a duplicate fake closed bar.
+    mod._h1_reaction = original_h1_reaction
+    mod._h1_range_reaction = original_h1_range
     def m15_trigger(rows, direction, after_time, *args, **kwargs):
-        # The H1 reaction candle is only known at its close, not its open.
-        # Enforce M15 triggers strictly after that H1 close to remove the
-        # historical branch's pre-confirmation M15 lookahead.
+        # H1 reaction is only known at its close, not its open.
         return original_m15_trigger(
-            append_sentinel(rows, 900), direction, int(after_time) + 3600,
-            *args, **kwargs)
+            rows, direction, int(after_time) + 3600, *args, **kwargs)
     mod._m15_trigger = m15_trigger
 
     def h4_context(rows, rows_are_closed=False):
