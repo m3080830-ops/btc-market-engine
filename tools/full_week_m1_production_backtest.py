@@ -464,7 +464,11 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, ran
         mark_r = r_value(position["direction"], position["entry"], position["initial_sl"], last["close"])
         open_at_end = {
             "symbol": symbol,
+            "variant": position["variant"],
+            "setup_model": position["setup_model"],
+            "min_sl_pct_applied": position["min_sl_pct_applied"],
             "direction": position["direction"],
+            "signal_time_utc": iso(position["signal_time"]),
             "entry_time_utc": iso(position["entry_time"]),
             "entry": position["entry"],
             "initial_sl": position["initial_sl"],
@@ -474,6 +478,7 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, ran
             "unrealized_gross_R": mark_r,
             "max_R": position["max_R"],
             "min_R": position["min_R"],
+            "planned_target_R": position["planned_target_R"],
             "note": "OPEN at period end; excluded from closed-trade statistics",
         }
 
