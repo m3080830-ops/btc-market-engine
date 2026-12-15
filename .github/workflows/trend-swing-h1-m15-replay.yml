@@ -42,20 +42,14 @@ jobs:
           git show dfa127737915ac64dafdfd982cb5efbe0aeba591:strategy.py > backtest-input/strategy_iteration_3.py
           test -f backtest-input/archive/backtest-output/BTC_USDT_Min1.csv
           test -f backtest-input/archive/backtest-output/ETH_USDT_Min1.csv
-      - name: Regenerate H4 H1 trade CSV audit from archived candles
+      - name: Download saved H4 H1 trade CSVs for audit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch origin research/h4-h1-m5-management:refs/remotes/origin/research/h4-h1-m5-management
-          git worktree add --detach /tmp/h4-h1-audit origin/research/h4-h1-m5-management
-          mkdir -p /tmp/h4-h1-audit/cross-period-input/nov /tmp/h4-h1-audit/cross-period-input/dec
-          gh run download 44275593334 --repo m3080830-ops/btc-market-engine --name mexc-m15-consolidation-nov-01-18-44275593334 -D /tmp/h4-h1-audit/cross-period-input/nov
-          gh run download 49246064987 --repo m3080830-ops/btc-market-engine --name full-week-production-m1-replay -D /tmp/h4-h1-audit/cross-period-input/dec
-          (cd /tmp/h4-h1-audit && python tools/h4_h1_decision_comparison.py > h4-h1-audit-console.txt)
-          mkdir -p backtest-output/h4_h1_audit
+          mkdir -p backtest-output/h4_h1_audit /tmp/h4-h1-audit
+          gh run download 49509937642 --repo m3080830-ops/btc-market-engine --name h4-h1-decision-experiment-results -D /tmp/h4-h1-audit
           cp /tmp/h4-h1-audit/backtest-output/h4-h1-decision-comparison/*_experimental_h4_h1_trades.csv backtest-output/h4_h1_audit/
           cp /tmp/h4-h1-audit/backtest-output/h4-h1-decision-comparison/h4_h1_decision_comparison.json backtest-output/h4_h1_audit/
-          cp /tmp/h4-h1-audit/h4-h1-audit-console.txt backtest-output/h4_h1_audit/
       - name: Run same-data iteration 3 vs dual H1 M15 swing replay
         run: |
           python tools/trend_swing_h1_m15_replay.py | tee trend-swing-h1-m15-console.txt
