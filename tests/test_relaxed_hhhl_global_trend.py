@@ -257,12 +257,6 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
             self.assertAlmostEqual(entry["price"], 100.2)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-# Research coverage: dual timeframe swing confirmation is gated only on new TREND continuation setups.
-
-
     def test_pivot_age_is_measured_from_confirmation_not_pivot_center(self):
         rows = candles(58, step=3600)
         levels = {
@@ -289,3 +283,5 @@ if __name__ == "__main__":
         self.assertEqual(diag["candidate_signals"], 1)
         self.assertEqual(diag["passed_both_filters"], 1)
 
+if __name__ == "__main__":
+    unittest.main()
