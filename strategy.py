@@ -1045,8 +1045,10 @@ def _swing_structure_state(rows, direction, min_atr_fraction=0.05, max_pivot_age
     latest_highs = highs[-2:]
     latest_lows = lows[-2:]
     latest_pivot_index = max(latest_highs[-1][0], latest_lows[-1][0])
-    if len(rows) - 1 - (latest_pivot_index + 2) > int(max_pivot_age):
-        return {"ok": False, "reason": "stale_structure"}
+    pivot_age = len(rows) - 1 - (latest_pivot_index + 2)
+    if pivot_age > int(max_pivot_age):
+        return {"ok": False, "reason": "stale_structure", "pivot_age": pivot_age,
+                "max_pivot_age": int(max_pivot_age)}
 
     high_delta = float(latest_highs[-1][1]) - float(latest_highs[-2][1])
     low_delta = float(latest_lows[-1][1]) - float(latest_lows[-2][1])
@@ -1063,6 +1065,8 @@ def _swing_structure_state(rows, direction, min_atr_fraction=0.05, max_pivot_age
         "atr14": atr_value,
         "latest_high_index": latest_highs[-1][0],
         "latest_low_index": latest_lows[-1][0],
+        "pivot_age": pivot_age,
+        "max_pivot_age": int(max_pivot_age),
     }
 
 
