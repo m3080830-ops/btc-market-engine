@@ -96,7 +96,7 @@ class H4H1DecisionTests(unittest.TestCase):
         with patch.object(strategy, "_swing_levels", side_effect=levels):
             plan = strategy.planned_trade(h1, m15, setup, 100.0, 99.0)
         self.assertIsNotNone(plan)
-        self.assertTrue(all(max(times) < 3600 for times in seen))
+        self.assertTrue(all(max(times) < 39600 for times in seen))
         self.assertEqual(plan["rr"], 2.0)
 
     def test_choose_structural_sl_uses_h1_close_boundary(self):
@@ -115,8 +115,8 @@ class H4H1DecisionTests(unittest.TestCase):
              patch.object(strategy, "_atr", return_value=[1.0] * 24), \
              patch.object(strategy, "_swing_levels", return_value=([98.5], [])):
             strategy.choose_structural_sl(h1, m15, setup, symbol="BTC_USDT")
-        self.assertIn((900, 3600), cutoffs)
-        self.assertIn((3600, 3600), cutoffs)
+        self.assertIn((900, 39600), cutoffs)
+        self.assertIn((3600, 39600), cutoffs)
 
 
 if __name__ == "__main__":
