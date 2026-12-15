@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   replay:
@@ -25,7 +26,7 @@ jobs:
           python-version: "3.12"
       - name: Download archived November and December M1 datasets
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p cross-period-input/nov cross-period-input/dec
           gh run download 44275593334 --repo m3080830-ops/btc-market-engine --name mexc-m15-consolidation-nov-01-18-44275593334 -D cross-period-input/nov
