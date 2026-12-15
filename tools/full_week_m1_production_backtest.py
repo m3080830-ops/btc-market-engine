@@ -276,6 +276,7 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, ran
     all_confirmed_lows, all_confirmed_highs = confirmed_swings(m1)
     closed_trades = []
     rejected = Counter()
+    stale_signal_lags = Counter()
     h1_veto_events = []
     seen_signal_times = set()
     position = None
@@ -366,6 +367,7 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, ran
         signal_seconds = int(setup.get("signal_timeframe_seconds", decision_seconds))
         if signal_time + signal_seconds != t or signal_seconds != decision_seconds:
             rejected["stale_or_non_boundary_signal"] += 1
+            stale_signal_lags[str(t - (signal_time + signal_seconds))] += 1
             continue
 
         direction = str(setup.get("direction", "")).upper()
@@ -489,6 +491,7 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, ran
         "closed_trades": closed_trades,
         "open_at_end": open_at_end,
         "rejections": dict(rejected),
+        "stale_signal_lags_seconds": dict(stale_signal_lags),
         "h1_counter_reaction_veto_events": h1_veto_events,
         "data_quality": {
             "expected_m1": expected,
