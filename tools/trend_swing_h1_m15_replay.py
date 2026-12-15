@@ -15,7 +15,7 @@ def market():
  return d,manifest
 def empty():
  keys=("candidate_signals","passed_h1_filter","passed_m15_filter","passed_both_filters","rejected_h1_filter","rejected_m15_filter","rejected_swing_filter")
- sets=("seen_signal_keys","passed_h1_keys","passed_m15_keys","passed_both_keys","rejected_h1_keys","rejected_m15_keys")
+ sets=("seen_signal_keys","passed_h1_keys","passed_m15_keys","passed_both_keys","rejected_h1_keys","rejected_m15_keys","rejected_any_keys")
  return {**{k:0 for k in keys},**{k:set() for k in sets}}
 def cls(t):
  m=str(t.get("setup_model","")).upper()
