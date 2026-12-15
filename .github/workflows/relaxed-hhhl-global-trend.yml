@@ -35,15 +35,15 @@ jobs:
           PYTHONPATH=. pytest -q
       - name: Download archived November and December M1 datasets
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p /tmp/nov /tmp/dec backtest-input/november backtest-input/december backtest-input
           gh run download 44275593334 --repo m3080830-ops/btc-market-engine --name mexc-m15-consolidation-nov-01-18-44275593334 -D /tmp/nov
           gh run download 49246064987 --repo m3080830-ops/btc-market-engine --name full-week-production-m1-replay -D /tmp/dec
           for symbol in BTC_USDT ETH_USDT; do
             for tf in Min1 Min15 Min60 Hour4 Day1; do
-              cp "/tmp/nov/\${symbol}/\${tf}.csv" "backtest-input/november/\${symbol}_\${tf}.csv"
-              cp "/tmp/dec/backtest-output/\${symbol}_\${tf}.csv" "backtest-input/december/\${symbol}_\${tf}.csv"
+              cp "/tmp/nov/${symbol}/${tf}.csv" "backtest-input/november/${symbol}_${tf}.csv"
+              cp "/tmp/dec/backtest-output/${symbol}_${tf}.csv" "backtest-input/december/${symbol}_${tf}.csv"
             done
           done
           git show dfa127737915ac64dafdfd982cb5efbe0aeba591:strategy.py > backtest-input/strategy_iteration_3.py
