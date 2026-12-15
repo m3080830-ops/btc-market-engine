@@ -9,6 +9,10 @@ on:
       - "tools/full_week_m1_production_backtest.py"
       - ".github/workflows/cross-period-m1-replay.yml"
 
+concurrency:
+  group: strict-m1-cross-period
+  cancel-in-progress: true
+
 permissions:
   contents: read
   actions: read
