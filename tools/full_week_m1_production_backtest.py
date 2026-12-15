@@ -257,7 +257,7 @@ def close_position(position, candle, index, reason, exit_price):
     }
 
 
-def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, range_min_sl_pct: float):
+def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, range_min_sl_pct: float, decision_mode: str = "M15"):
     m1 = data["Min1"]
     htf = {key: data[key] for key in ("Min15", "Min60", "Hour4", "Day1")}
     expected = PERIOD_SECONDS // 60
@@ -344,21 +344,28 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, ran
                     "h1_candle_time_utc": iso(h1c[-1]["time"]),
                 })
 
-        # The production signal is an M15 close event. Only act at that exact
-        # close boundary; do not replay a stale signal in later M1 minutes.
-        if position is not None or t % 900 != 0:
+        # Baseline signals on M15 closes; the experiment signals only on H1
+        # closes. Both are evaluated at the exact boundary, then enter next M1.
+        decision_seconds = 3600 if str(decision_mode).upper() == "H1" else 900
+        if position is not None or t % decision_seconds != 0:
             continue
         decisions += 1
-        setup = strategy.find_latest_setup(
-            htf["Hour4"], htf["Min60"], htf["Min15"], htf["Day1"], as_of_ts=t
-        )
+        if decision_seconds == 3600:
+            setup = strategy.find_latest_setup_h1(
+                htf["Hour4"], htf["Min60"], htf["Min15"], htf["Day1"], as_of_ts=t
+            )
+        else:
+            setup = strategy.find_latest_setup(
+                htf["Hour4"], htf["Min60"], htf["Min15"], htf["Day1"], as_of_ts=t
+            )
         if not setup:
             continue
         signal_time = int(setup["signal_time"])
         if signal_time in seen_signal_times:
             continue
         seen_signal_times.add(signal_time)
-        if signal_time + 900 != t:
+        signal_seconds = int(setup.get("signal_timeframe_seconds", decision_seconds))
+        if signal_time + signal_seconds != t or signal_seconds != decision_seconds:
             rejected["stale_or_non_boundary_signal"] += 1
             continue
 
@@ -374,7 +381,14 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, ran
         if initial_sl is None:
             rejected["no_valid_structural_sl"] += 1
             continue
-        entry_price = float(candle["open"])
+        if decision_seconds == 3600:
+            entry_plan = strategy.build_entry(setup, test_rows[i:])
+            if not entry_plan or int(entry_plan["time"]) != t:
+                rejected["build_entry_boundary_mismatch"] += 1
+                continue
+            entry_price = float(entry_plan["price"])
+        else:
+            entry_price = float(candle["open"])
         initial_sl = float(initial_sl)
         if direction == "LONG" and initial_sl >= entry_price:
             rejected["sl_wrong_side"] += 1
