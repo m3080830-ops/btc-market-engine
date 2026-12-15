@@ -72,6 +72,16 @@ def _position_from_entry(trade):
     }
 
 
+def update_position_after_management_bar(position, bar, all_confirmed_lows, all_confirmed_highs, management_seconds):
+    """Update protection/trailing at a fully closed M1 or M5 bar boundary."""
+    previous_sl = position["active_sl"]
+    runner.update_position_after_bar(
+        position, bar, all_confirmed_lows, all_confirmed_highs
+    )
+    if position["active_sl"] != previous_sl:
+        position["trail_time"] = int(bar["time"]) + int(management_seconds)
+
+
 def replay_fixed_entry(trade, m1_rows, management_seconds):
     """Replay one already-accepted entry independently at M1 or M5 resolution.
 
@@ -117,11 +127,10 @@ def replay_fixed_entry(trade, m1_rows, management_seconds):
             closed["management_interval"] = f"M{management_seconds // 60}"
             return closed
 
-        previous_sl = position["active_sl"]
-        runner.update_position_after_bar(position, bar, lows, highs)
-        if position["active_sl"] != previous_sl:
-            # The stop update is effective only from the next management bar.
-            position["trail_time"] = close_time
+        # The stop update is effective only after this complete management bar.
+        update_position_after_management_bar(
+            position, bar, lows, highs, management_seconds
+        )
     return None
 
 
