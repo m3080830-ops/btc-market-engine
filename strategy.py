@@ -959,6 +959,103 @@ def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None, rows_are_closed=Fals
     trigger["h1_pa"] = h1_setup["pa"]
     trigger["h1_level_type"] = h1_setup.get("level_type", "EMA9_18")
     return trigger
+
+def _h1_structure_confirms(rows, direction):
+    """Confirm directional H1 structure using only candles closed before the PA candle."""
+    if direction not in ("LONG", "SHORT") or len(rows) < 61:
+        return False
+    prior = rows[:-1]
+    closes = [row["close"] for row in prior]
+    e18, e50 = _ema(closes, 18), _ema(closes, 50)
+    i = len(prior) - 1
+    if i < 3:
+        return False
+    if direction == "LONG":
+        return (
+            e18[i] > e50[i]
+            and e18[i] > e18[i - 3]
+            and _trend_structure(prior, "LONG", lookback=8)
+        )
+    return (
+        e18[i] < e50[i]
+        and e18[i] < e18[i - 3]
+        and _trend_structure(prior, "SHORT", lookback=8)
+    )
+
+
+def find_latest_setup_h1(h4_rows, h1_rows, m15_rows, d1_rows=None, as_of_ts=None):
+    """H4 context + H1 PA/structure trigger; M15 is not an entry trigger.
+
+    A signal is emitted only at the exact close boundary of the newest H1
+    candle. The returned signal_time is that H1 candle's open timestamp and
+    signal_timeframe_seconds=3600 makes entry/SL/target helpers use its close.
+    """
+    if as_of_ts is None:
+        return None
+    h4_rows = _normalize_rows(h4_rows or [])
+    h1_rows = _normalize_rows(h1_rows or [])
+    d1_rows = _normalize_rows(d1_rows or [])
+    as_of_ts = _normalize_timestamp(as_of_ts)
+
+    h4c = _closed_at(h4_rows, 14400, as_of_ts)
+    h1c = _closed_at(h1_rows, 3600, as_of_ts)
+    d1c = _closed_at(d1_rows, 86400, as_of_ts)
+    if len(h1c) < 61 or int(h1c[-1]["time"]) + 3600 != as_of_ts:
+        return None
+
+    h4 = _h4_context(h4c, rows_are_closed=True)
+    bias = h4.get("bias")
+    if bias in ("LONG", "SHORT"):
+        if not _h1_structure_confirms(h1c, bias):
+            return None
+        if _h1_counter_reaction_veto(h1c, bias):
+            return None
+        reaction = _h1_reaction(h1c, bias)
+        if not reaction:
+            return None
+        if _d1_ema50_conflict(
+            d1c, bias, reaction["price"], reaction["signal_time"],
+            rows_are_closed=True
+        ):
+            return None
+        reaction.update({
+            "model": "TREND_H4_H1",
+            "h4_bias": bias,
+            "h4_strength": h4.get("strength"),
+            "h1_signal_time": reaction["signal_time"],
+            "h1_level": reaction.get("level"),
+            "signal_timeframe_seconds": 3600,
+        })
+        return reaction
+
+    # A range fade is allowed only without a strong H4 directional regime and
+    # without a confirmed directional H1 structure. Both sides use one rule.
+    if h4.get("strength") == "STRONG":
+        return None
+    if (_trend_structure(h1c[:-1], "LONG", lookback=8)
+            or _trend_structure(h1c[:-1], "SHORT", lookback=8)):
+        return None
+    reaction = _h1_range_reaction(h1c)
+    if not reaction:
+        return None
+    direction = reaction.get("direction")
+    if direction not in ("LONG", "SHORT") or _h1_counter_reaction_veto(h1c, direction):
+        return None
+    if _d1_ema50_conflict(
+        d1c, direction, reaction["price"], reaction["signal_time"],
+        rows_are_closed=True
+    ):
+        return None
+    reaction.update({
+        "model": reaction.get("model", "RANGE_H4_H1"),
+        "h4_bias": bias,
+        "h4_strength": h4.get("strength"),
+        "h1_signal_time": reaction["signal_time"],
+        "h1_level": reaction.get("level"),
+        "signal_timeframe_seconds": 3600,
+    })
+    return reaction
+
 def _range_signal(h4_rows, h1_rows, m15_rows, rows_are_closed=False):
     h4 = _h4_context(h4_rows, rows_are_closed=rows_are_closed)
     h1 = list(h1_rows) if rows_are_closed else _closed(h1_rows)
@@ -1256,6 +1353,17 @@ def build_entry(setup, m15_rows):
     """
     signal_time = _normalize_timestamp(setup["signal_time"])
     m15_rows = _normalize_rows(m15_rows)
+    signal_tf = int(setup.get("signal_timeframe_seconds", 900))
+    if signal_tf != 900:
+        decision_time = signal_time + signal_tf
+        for candle in sorted(m15_rows, key=lambda x: x["time"]):
+            if int(candle["time"]) >= decision_time:
+                return {
+                    "time": int(candle["time"]),
+                    "price": float(candle["open"]),
+                    "entry_mode": "NEXT_BAR_OPEN",
+                }
+        return None
     h1_signal_time = setup.get("h1_signal_time")
     if h1_signal_time is not None:
         h1_signal_time = _normalize_timestamp(h1_signal_time)
