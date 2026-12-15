@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: research/trend-swing-h1-m15-iter3
+          ref: research/nov-hhhl-m15-replay
           fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
