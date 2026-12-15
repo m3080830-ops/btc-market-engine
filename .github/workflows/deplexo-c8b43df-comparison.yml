@@ -1,0 +1,61 @@
+name: Deplexo c8b43df vs current H4 H1 replay
+
+on:
+  push:
+    branches:
+      - research/deplexo-c8b43df-comparison
+    paths:
+      - "research_snapshots/deplexo_c8b43df_strategy.py"
+      - "tools/deplexo_c8b43df_vs_current_replay.py"
+      - "tools/full_week_m1_production_backtest.py"
+      - "tools/h4_h1_decision_comparison.py"
+      - ".github/workflows/deplexo-c8b43df-comparison.yml"
+
+concurrency:
+  group: deplexo-c8b43df-comparison
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/deplexo-c8b43df-comparison
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install pytest
+      - name: Validate historical snapshot and regression suite
+        run: |
+          python -m py_compile strategy.py research_snapshots/deplexo_c8b43df_strategy.py tools/deplexo_c8b43df_vs_current_replay.py tools/full_week_m1_production_backtest.py
+          PYTHONPATH=. pytest -q
+      - name: Download identical November and December archived datasets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p cross-period-input/nov cross-period-input/dec
+          gh run download 44275593334 --repo m3080830-ops/btc-market-engine --name mexc-m15-consolidation-nov-01-18-44275593334 -D cross-period-input/nov
+          gh run download 49246064987 --repo m3080830-ops/btc-market-engine --name full-week-production-m1-replay -D cross-period-input/dec
+      - name: Replay Deplexo c8b43df and current H4 H1
+        run: |
+          python tools/deplexo_c8b43df_vs_current_replay.py | tee deplexo-c8b43df-comparison-console.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deplexo-c8b43df-vs-current-results
+          path: |
+            backtest-output/deplexo-c8b43df-comparison/
+            deplexo-c8b43df-comparison-console.txt
+          if-no-files-found: error
+          retention-days: 90
