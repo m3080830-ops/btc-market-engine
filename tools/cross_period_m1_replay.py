@@ -49,6 +49,29 @@ def load_data(period_key, source):
             data[symbol][interval] = read_rows(path)
     return data
 
+def complete_november_tail(data):
+    # The archived Nov 18 run stopped at 09:24 UTC. Fetch only the missing
+    # tail for each timeframe from the public MEXC kline endpoint.
+    nov_end = PERIODS["nov_01_18"][1]
+    for symbol in SYMBOLS:
+        for interval in INTERVALS:
+            step = runner.INTERVALS[interval]
+            rows = data[symbol][interval]
+            last_time = max(int(x["time"]) for x in rows)
+            target_last = nov_end - step
+            if last_time < target_last:
+                extra, _pages = runner.fetch(symbol, interval, last_time + step, target_last)
+                merged = {int(x["time"]): x for x in rows}
+                merged.update({int(x["time"]): x for x in extra})
+                data[symbol][interval] = sorted(merged.values(), key=lambda x: int(x["time"]))
+        m1_times = [int(x["time"]) for x in data[symbol]["Min1"]
+                    if PERIODS["nov_01_18"][0] <= int(x["time"]) < nov_end]
+        expected = list(range(PERIODS["nov_01_18"][0], nov_end, 60))
+        if m1_times != expected:
+            missing = sorted(set(expected) - set(m1_times))[:10]
+            raise RuntimeError(f"{symbol}: November M1 still incomplete after MEXC tail fetch; missing={missing}")
+    return data
+
 def load_legacy():
     path = os.path.join(INPUT, "strategy_nov.py")
     spec = importlib.util.spec_from_file_location("strategy_nov", path)
@@ -152,6 +175,8 @@ def main():
     manifests = {}
     for period_key, period in PERIODS.items():
         data = load_data(period_key, period[2])
+        if period_key == "nov_01_18":
+            data = complete_november_tail(data)
         start, end, _ = period
         manifests[period_key] = {
             "start_utc": runner.iso(start), "end_utc_exclusive": runner.iso(end),
