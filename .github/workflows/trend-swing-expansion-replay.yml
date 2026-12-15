@@ -1,0 +1,57 @@
+name: Iteration 3 vs trend swing expansion replay
+on:
+  push:
+    branches:
+      - research/trend-swing-expansion-iter3
+    paths:
+      - "strategy.py"
+      - "tests/**"
+      - "tools/trend_swing_expansion_replay.py"
+      - ".github/workflows/trend-swing-expansion-replay.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  tests-and-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/trend-swing-expansion-iter3
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install pytest
+      - name: Run compile and full regression suite
+        run: |
+          python -m py_compile strategy.py tools/full_week_m1_production_backtest.py tools/trend_swing_expansion_replay.py
+          PYTHONPATH=. pytest -q
+      - name: Download archived identical M1 dataset and iteration 3 snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p backtest-input/archive backtest-input
+          gh run download 49246064987 --repo m3080830-ops/btc-market-engine --name full-week-production-m1-replay -D backtest-input/archive
+          git show dfa127737915ac64dafdfd982cb5efbe0aeba591:strategy.py > backtest-input/strategy_iteration_3.py
+          test -f backtest-input/archive/backtest-output/BTC_USDT_Min1.csv
+          test -f backtest-input/archive/backtest-output/ETH_USDT_Min1.csv
+      - name: Run identical-data iteration 3 vs swing expansion replay
+        run: |
+          python tools/trend_swing_expansion_replay.py | tee trend-swing-expansion-console.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trend-swing-expansion-iter3-results
+          path: |
+            backtest-output/trend_swing_expansion/
+            trend-swing-expansion-console.txt
+          if-no-files-found: warn
+          retention-days: 90
