@@ -322,6 +322,11 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, ran
             # another entry. A new decision may occur at the next M1 boundary.
             continue
 
+        # The strategy evaluates only at an M15 close boundary. H1 boundaries
+        # are also M15 boundaries, so the hourly diagnostics remain complete.
+        if t % 900 != 0:
+            continue
+
         # Decision at t is based on closed M1 history and completed HTF bars.
         h4c = visible(htf["Hour4"], t, "Hour4")
         h1c = visible(htf["Min60"], t, "Min60")
@@ -343,10 +348,8 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, ran
                     "h1_candle_time_utc": iso(h1c[-1]["time"]),
                 })
 
-        # The production signal is an M15 close event. Only act at that exact
-        # close boundary; do not replay a stale signal in later M1 minutes.
-        if position is not None or t % 900 != 0:
-            continue
+        # The production signal is an M15 close event. Do not replay a stale
+        # signal in later M1 minutes.
         decisions += 1
         setup = strategy.find_latest_setup(
             htf["Hour4"], htf["Min60"], htf["Min15"], htf["Day1"], as_of_ts=t
