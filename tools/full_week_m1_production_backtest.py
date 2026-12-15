@@ -202,21 +202,21 @@ def update_position_after_bar(position, candle, all_confirmed_lows, all_confirme
 
     if position["max_R"] >= TRAIL_ACTIVATION_R:
         if direction == "LONG":
-            valid = [
-                pivot for pivot in all_confirmed_lows
+            latest = next((
+                pivot for pivot in reversed(all_confirmed_lows)
                 if pivot["confirmed_at"] < candle["time"]
                 and pivot["price"] < candle["close"]
-            ]
-            if valid and valid[-1]["price"] > candidate:
-                candidate = valid[-1]["price"]
+            ), None)
+            if latest is not None and latest["price"] > candidate:
+                candidate = latest["price"]
         else:
-            valid = [
-                pivot for pivot in all_confirmed_highs
+            latest = next((
+                pivot for pivot in reversed(all_confirmed_highs)
                 if pivot["confirmed_at"] < candle["time"]
                 and pivot["price"] > candle["close"]
-            ]
-            if valid and valid[-1]["price"] < candidate:
-                candidate = valid[-1]["price"]
+            ), None)
+            if latest is not None and latest["price"] < candidate:
+                candidate = latest["price"]
 
     if candidate != active_sl:
         position["active_sl"] = candidate
