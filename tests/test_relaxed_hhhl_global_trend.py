@@ -77,13 +77,13 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
                           side_effect=lambda r, side: levels[side]):
             state = strategy._swing_structure_state(rows, "LONG")
         self.assertFalse(state["ok"])
-        self.assertEqual(state["reason"], "opposite_or_micro_swing")
+        self.assertEqual(state["reason"], "neutral_or_micro_swing")
         self.assertAlmostEqual(state["threshold"], 0.5)
 
     def test_dual_filter_requires_both_h1_and_m15_directional_structure(self):
         h1, m15 = candles(80, 3600), candles(140, 900)
         good = {"ok": True, "reason": "confirmed"}
-        bad = {"ok": False, "reason": "micro"}
+        bad = {"ok": False, "opposes": True, "reason": "opposing_confirmed_structure"}
         with patch.object(strategy, "_swing_structure_state",
                           side_effect=[good, bad]):
             result = strategy._trend_swing_structure_allows(h1, m15, "LONG")
@@ -175,7 +175,7 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
         swing_bad = {
             "ok": False,
             "h1": {"ok": True, "reason": "confirmed"},
-            "m15": {"ok": False, "reason": "micro"},
+            "m15": {"ok": False, "opposes": True, "reason": "opposing_confirmed_structure"},
         }
         with patch.object(strategy, "_lower_timeframe_regime_state", return_value={
             "state": "TREND", "direction": "LONG"
@@ -282,6 +282,30 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
         diag = strategy.TREND_EXISTING_FILTER_DIAGNOSTICS
         self.assertEqual(diag["candidate_signals"], 1)
         self.assertEqual(diag["passed_both_filters"], 1)
+
+    def test_neutral_m15_pullback_is_allowed_when_h1_structure_is_aligned(self):
+        h1 = candles(80, step=3600)
+        m15 = candles(140, step=900)
+        aligned = {"ok": True, "opposes": False, "reason": "confirmed_directional_structure"}
+        neutral = {"ok": False, "opposes": False, "reason": "neutral_or_micro_swing"}
+        with patch.object(strategy, "_swing_structure_state", side_effect=[aligned, neutral]):
+            state = strategy._trend_swing_structure_allows(h1, m15, "SHORT")
+        self.assertTrue(state["ok"])
+        self.assertTrue(state["h1"]["ok"])
+        self.assertFalse(state["m15"]["ok"])
+        self.assertFalse(state["m15"]["opposes"])
+
+    def test_confirmed_opposing_m15_structure_still_vetoes(self):
+        h1 = candles(80, step=3600)
+        m15 = candles(140, step=900)
+        aligned = {"ok": True, "opposes": False, "reason": "confirmed_directional_structure"}
+        opposing = {"ok": False, "opposes": True, "reason": "opposing_confirmed_structure"}
+        with patch.object(strategy, "_swing_structure_state", side_effect=[aligned, opposing]):
+            state = strategy._trend_swing_structure_allows(h1, m15, "LONG")
+        self.assertFalse(state["ok"])
+        self.assertTrue(state["m15"]["opposes"])
+
+
 
 if __name__ == "__main__":
     unittest.main()
