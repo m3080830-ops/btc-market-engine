@@ -80,7 +80,7 @@ def run_period(label,period,mod,data):
   if hasattr(mod,"TREND_EXISTING_FILTER_DIAGNOSTICS"):mod.TREND_EXISTING_FILTER_DIAGNOSTICS=empty_existing()
   result=runner.process_symbol(symbol,data[symbol],label,trend_min_sl_pct=.005,range_min_sl_pct=.005)
   closed=list(result["closed_trades"]);opened=[result["open_at_end"]] if result.get("open_at_end") else []
-  if label == "trend_only":
+  if label.endswith("_trend_only"):
    unexpected=[x for x in closed+opened if cls(x)!="TREND"]
    if unexpected: raise RuntimeError(f"RANGE/OTHER trade emitted in TREND-only replay: {unexpected[:2]}")
   all_closed.extend(closed);all_open.extend(opened)
@@ -100,6 +100,10 @@ def run_period(label,period,mod,data):
  by_class={}
  for kind in ("TREND","RANGE","OTHER"):
   by_class[kind]=summary([x for x in all_closed if cls(x)==kind],[x for x in all_open if cls(x)==kind])
+ if label.endswith("_trend_only"):
+  non_trend=[x for x in all_closed+all_open if cls(x)!="TREND"]
+  if non_trend:
+   raise RuntimeError(f"TREND-only replay produced non-TREND positions: {non_trend[:3]}")
  trades_path=os.path.join(OUT,f"{label}_trades.csv")
  if all_closed:
   with open(trades_path,"w",newline="") as f:
