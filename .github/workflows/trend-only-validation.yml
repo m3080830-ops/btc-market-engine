@@ -1,0 +1,65 @@
+name: TREND-only deployment validation - M1 replay
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - deploy/trend-only-hhhl-20261216
+    paths:
+      - "strategy.py"
+      - "tests/**"
+      - "tools/trend_only_m1_replay.py"
+      - "tools/full_week_m1_production_backtest.py"
+      - ".github/workflows/trend-only-validation.yml"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  regression-and-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: deploy/trend-only-hhhl-20261216
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install pytest
+      - name: Compile and run complete regression suite
+        run: |
+          python -m py_compile main.py strategy.py mexc_futures_live.py tools/full_week_m1_production_backtest.py tools/trend_only_m1_replay.py
+          python -m unittest discover -s tests -v
+      - name: Download archived November and December M1 datasets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/nov /tmp/dec backtest-input/november backtest-input/december backtest-input
+          gh run download 44275593334 --repo m3080830-ops/btc-market-engine --name mexc-m15-consolidation-nov-01-18-44275593334 -D /tmp/nov
+          gh run download 49246064987 --repo m3080830-ops/btc-market-engine --name full-week-production-m1-replay -D /tmp/dec
+          for symbol in BTC_USDT ETH_USDT; do
+            for tf in Min1 Min15 Min60 Hour4 Day1; do
+              cp "/tmp/nov/${symbol}/${tf}.csv" "backtest-input/november/${symbol}_${tf}.csv"
+              cp "/tmp/dec/backtest-output/${symbol}_${tf}.csv" "backtest-input/december/${symbol}_${tf}.csv"
+            done
+          done
+          git show 99f5bc95add54facf61d9f5fbe33bfb44d39ec99:strategy.py > backtest-input/strategy_corrected_source.py
+          test -s backtest-input/november/BTC_USDT_Min1.csv
+          test -s backtest-input/november/ETH_USDT_Min1.csv
+          test -s backtest-input/december/BTC_USDT_Min1.csv
+          test -s backtest-input/december/ETH_USDT_Min1.csv
+      - name: Run corrected-reference and TREND-only M1 replay
+        run: python tools/trend_only_m1_replay.py | tee trend-only-replay-console.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trend-only-m1-validation-results
+          path: |
+            backtest-output/trend_only_validation/
+            trend-only-replay-console.txt
+          if-no-files-found: warn
+          retention-days: 90
