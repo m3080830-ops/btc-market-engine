@@ -51,9 +51,10 @@ class VariantCTests(unittest.TestCase):
 
     def test_h1_range_reaction_uses_latest_already_closed_candle(self):
         rows = [
-            {"time": i, "open": 100.0, "high": 102.0, "low": 98.0, "close": 101.0}
+            {"time": i, "open": 100.0, "high": 102.0, "low": 99.0, "close": 101.0}
             for i in range(60)
         ]
+        rows[-1]["low"] = 99.5
         with patch.object(strategy, "_ema_state", return_value=(
             [99.0] * 60, [99.0] * 60, [100.0] * 60,
             [101.0] * 60, [2.0] * 60
@@ -85,14 +86,17 @@ class VariantCTests(unittest.TestCase):
             {"time": i, "open": 100.0, "high": 102.0, "low": 99.0, "close": 101.0}
             for i in range(62)
         ]
+        h1_rows[-2]["low"] = 99.5
         m15_rows = [
             {"time": i, "open": 100.0, "high": 102.0, "low": 99.0, "close": 101.0}
             for i in range(120)
         ]
         with patch.object(strategy, "_h4_context", return_value={
             "regime": "NEUTRAL", "bias": None, "strength": "NEUTRAL"
+        }), patch.object(strategy, "_lower_timeframe_regime_state", return_value={
+            "state": "RANGE", "direction": None, "range_like": True
         }), patch.object(strategy, "_ema_state", return_value=(
-            [99.0] * 61, [99.0] * 61, [100.0] * 61,
+            [100.0] * 61, [99.0] * 61, [100.0] * 61,
             [101.0] * 61, [2.0] * 61
         )), patch.object(strategy, "_swing_levels", return_value=([], [102.0])), \
              patch.object(strategy, "price_action", return_value={
@@ -107,13 +111,13 @@ class VariantCTests(unittest.TestCase):
 
     def test_m15_trigger_uses_only_latest_window_and_prefers_newest(self):
         rows = [
-            {"time": t, "open": 100.0, "high": 102.0, "low": 98.0, "close": 101.0}
-            for t in (0, 3600, 4500, 5400, 6300, 7200)
+            {"time": t, "open": 102.0, "high": 103.0, "low": 100.0, "close": 101.0}
+            for t in (0, 2700, 3600, 4500, 5400, 6300, 7200)
         ]
         with patch.object(strategy, "_ema_state", return_value=(
-            [102.0] * 6, [102.0] * 6, [102.0] * 6, [102.0] * 6, [1.0] * 6
+            [101.8] * 6, [102.0] * 6, [102.0] * 6, [102.0] * 6, [1.0] * 6
         )), patch.object(strategy, "price_action", side_effect=lambda candle, prev, direction: {
-            "ok": direction == "SHORT", "signals": []
+            "ok": direction == "SHORT", "signals": ["TEST_PA"] if direction == "SHORT" else []
         }):
             trigger = strategy._m15_trigger(rows, "SHORT", 0, max_bars=4)
         self.assertEqual(trigger["signal_time"], 6300)
