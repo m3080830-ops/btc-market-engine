@@ -154,7 +154,7 @@ def main():
  for label in ("corrected_mixed_reference","trend_only"):
   combined[label]=aggregate_periods(label,{p:raw[p][label] for p in raw})
  out={
-  "status":"COMPLETED","baseline_commit":"dfa127737915ac64dafdfd982cb5efbe0aeba591",
+  "status":"COMPLETED","reference_strategy_commit":"99f5bc95add54facf61d9f5fbe33bfb44d39ec99",
   "research_branch":"research/relaxed-hhhl-global-trend-20261215",
   "periods":results,"combined_both_periods":combined,"data_manifest":manifests,
   "shared_rules":{
