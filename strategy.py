@@ -1295,7 +1295,7 @@ def find_latest_setup(h4_rows, h1_rows, m15_rows, d1_rows=None, as_of_ts=None):
     d1c = _closed_at(d1_rows or [], 86400, as_of_ts)
     if len(m15c) < 120: return None
     trend = _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True)
-    if trend:
+    if trend and str(trend.get("model", "")).upper().startswith("TREND"):
         if not _variant_c_allows(trend,m15c):
             return None
         if not _trend_existing_structure_allows(trend,h1c,m15c):
@@ -1321,11 +1321,11 @@ def find_historical_setups(h4_rows, h1_rows, m15_rows, d1_rows=None):
         d1c = _closed_at(d1_rows or [],86400,decision_time)
         if len(m15c)<120 or m15c[-1]["time"]!=trigger["time"]: continue
         signal = _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True)
-        if signal is not None:
-            if not _variant_c_allows(signal,m15c): continue
-            if not _trend_existing_structure_allows(signal,h1c,m15c): continue
-        # TREND-only mode: RANGE signals are intentionally not evaluated or emitted.
-        if signal is None: continue
+        # TREND-only mode: reject missing or non-TREND signals; never evaluate RANGE.
+        if signal is None or not str(signal.get("model", "")).upper().startswith("TREND"):
+            continue
+        if not _variant_c_allows(signal,m15c): continue
+        if not _trend_existing_structure_allows(signal,h1c,m15c): continue
         if last_signal is not None and i-last_signal<COOLDOWN_CANDLES: continue
         out.append(signal); last_signal=i
     return out
