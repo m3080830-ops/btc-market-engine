@@ -79,7 +79,10 @@ def run_period(label,period,mod,data):
   if hasattr(mod,"TREND_SWING_FILTER_DIAGNOSTICS"):mod.TREND_SWING_FILTER_DIAGNOSTICS=empty_diag()
   if hasattr(mod,"TREND_EXISTING_FILTER_DIAGNOSTICS"):mod.TREND_EXISTING_FILTER_DIAGNOSTICS=empty_existing()
   result=runner.process_symbol(symbol,data[symbol],label,trend_min_sl_pct=.005,range_min_sl_pct=.005)
-  closed=list(result["closed_trades"]);opened=[result["open_at_end"]] if result.get("open_at_end") else []\n  if label == "trend_only":\n   unexpected=[x for x in closed+opened if cls(x)!="TREND"]\n   if unexpected: raise RuntimeError(f"RANGE/OTHER trade emitted in TREND-only replay: {unexpected[:2]}")
+  closed=list(result["closed_trades"]);opened=[result["open_at_end"]] if result.get("open_at_end") else []
+  if label == "trend_only":
+   unexpected=[x for x in closed+opened if cls(x)!="TREND"]
+   if unexpected: raise RuntimeError(f"RANGE/OTHER trade emitted in TREND-only replay: {unexpected[:2]}")
   all_closed.extend(closed);all_open.extend(opened)
   by_symbol[symbol]=summary(closed,opened)
   diagnostics[symbol]={
@@ -137,7 +140,12 @@ def main():
   raw[period_name]={}
   for label,mod in (("corrected_mixed_reference",baseline),("trend_only",variant)):
    raw[period_name][label]=run_period(period_name+"_"+label,period,mod,data)
-  results[period_name]={k:public_result(v) for k,v in raw[period_name].items()}\n  ref_trend=[x for x in raw[period_name]["corrected_mixed_reference"]["_trades"] if cls(x)=="TREND"]\n  cand_trend=[x for x in raw[period_name]["trend_only"]["_trades"] if cls(x)=="TREND"]\n  ident=lambda x:(x["symbol"],x["entry_time_utc"],x["direction"],x["setup_model"])\n  ref_keys={ident(x) for x in ref_trend}; cand_keys={ident(x) for x in cand_trend}\n  results[period_name]["trend_trade_comparison"]={"reference_trend_closed":len(ref_trend),"trend_only_closed":len(cand_trend),"exact_identity_matches":len(ref_keys & cand_keys),"additional_trend_only":len(cand_keys-ref_keys),"not_reproduced_from_reference":len(ref_keys-cand_keys)}
+  results[period_name]={k:public_result(v) for k,v in raw[period_name].items()}
+  ref_trend=[x for x in raw[period_name]["corrected_mixed_reference"]["_trades"] if cls(x)=="TREND"]
+  cand_trend=[x for x in raw[period_name]["trend_only"]["_trades"] if cls(x)=="TREND"]
+  ident=lambda x:(x["symbol"],x["entry_time_utc"],x["direction"],x["setup_model"])
+  ref_keys={ident(x) for x in ref_trend}; cand_keys={ident(x) for x in cand_trend}
+  results[period_name]["trend_trade_comparison"]={"reference_trend_closed":len(ref_trend),"trend_only_closed":len(cand_trend),"exact_identity_matches":len(ref_keys & cand_keys),"additional_trend_only":len(cand_keys-ref_keys),"not_reproduced_from_reference":len(ref_keys-cand_keys)}
  combined={}
  for label in ("corrected_mixed_reference","trend_only"):
   combined[label]=aggregate_periods(label,{p:raw[p][label] for p in raw})
@@ -152,7 +160,8 @@ def main():
    "pivot_freshness":"24 fully closed candles since pivot confirmation, common H1/M15",
    "legacy_trend_filter":"veto only if H1 or M15 has confirmed opposing structure; neutral/micro structure passes",
    "additional_continuation_filter":"H1 directional structure required; M15 neutral/micro passes and confirmed opposition vetoes",
-   "R":"abs(entry - initial_sl)","MIN_RR":1.0,"minimum_SL_distance":"0.5% common BTC/ETH",\n   "tradable_regime":"TREND only; RANGE and OTHER are rejected at both public setup selectors",
+   "R":"abs(entry - initial_sl)","MIN_RR":1.0,"minimum_SL_distance":"0.5% common BTC/ETH",
+   "tradable_regime":"TREND only; RANGE and OTHER are rejected at both public setup selectors",
    "fees":"taker 0.08% per side","slippage":"5 bps per side model",
    "open_position_management":"unchanged; protection and trailing logic unmodified",
    "no_lookahead":"M1 decisions at M1 open after previous close; HTF candles only when interval close <= decision timestamp",
