@@ -16,7 +16,7 @@ jobs:
           python-version: "3.11"
       - run: pip install -r research/futures_hedge/requirements.txt
       - run: python -m pytest -q research/futures_hedge/tests
-      - run: python research/futures_hedge/run_backtest.py
+      - run: python -m research.futures_hedge.run_backtest
       - uses: actions/upload-artifact@v4
         with:
           name: futures-hedge-7d-report
