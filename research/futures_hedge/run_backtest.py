@@ -1,37 +1,56 @@
 from __future__ import annotations
-import argparse, json
+import argparse
+import json
 from pathlib import Path
-from data_loader import download_last_7_days, load_csv
-from hedge_engine import Config, HedgeBacktester
+
+from research.futures_hedge.data_loader import download_last_7_days, load_csv
+from research.futures_hedge.backtest import BacktestConfig, run_backtest
+from research.futures_hedge.filters import FilterConfig
+
 
 def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("--csv", default=None)
-    p.add_argument("--output", default="research/futures_hedge/backtest_report.json")
-    p.add_argument("--sl-points", type=float, default=10.0)
-    p.add_argument("--slippage-ticks", type=float, default=1.0)
-    args = p.parse_args()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--csv", default=None, help="Optional normalized vendor CSV")
+    parser.add_argument("--output", default="research/futures_hedge/backtest_report.json")
+    parser.add_argument("--sl-points", type=float, default=10.0)
+    parser.add_argument("--slippage-ticks", type=float, default=1.0)
+    parser.add_argument("--squeeze-threshold", type=float, default=4.0)
+    args = parser.parse_args()
     csv_path = Path(args.csv) if args.csv else Path("research/futures_hedge/data/nq_1m_7d.csv")
     data = load_csv(csv_path) if csv_path.exists() else download_last_7_days(output=csv_path)
-    # Research baseline: one hedge cycle at the first available bar.
-    bt = HedgeBacktester(Config(sl_points=args.sl_points, slippage_ticks_per_side=args.slippage_ticks))
-    cycles = bt.run(data, signal_indices=[0])
+
+    standard = run_backtest(data, BacktestConfig(
+        base_r_points=args.sl_points,
+        filter=FilterConfig(squeeze_threshold=args.squeeze_threshold, use_squeeze=True),
+    ))
+    diagnostic = run_backtest(data, BacktestConfig(
+        base_r_points=args.sl_points,
+        filter=FilterConfig(use_squeeze=False),
+    ))
     report = {
-        "symbol": "NQ=F", "bars": len(data),
-        "from_utc": str(data.timestamp_utc.min()), "to_utc": str(data.timestamp_utc.max()),
-        "cycles": len(cycles),
-        "gross_R": sum(x["gross_R"] for x in cycles),
-        "net_R": sum(x["net_R"] for x in cycles),
-        "gross_dollars": sum(x["gross_dollars"] for x in cycles),
-        "net_dollars": sum(x["net_dollars"] for x in cycles),
-        "commission_dollars": sum(x["commission_dollars"] for x in cycles),
-        "slippage_dollars": sum(x["slippage_dollars"] for x in cycles),
-        "costs_dollars": sum(x["costs_dollars"] for x in cycles),
-        "cycle_details": cycles,
+        "symbol_price_feed": "NQ=F",
+        "execution_contract_model": "MNQ (simulation; $2/point, 0.25 tick)",
+        "data_source": "Yahoo Finance via yfinance" if not args.csv else "user-supplied normalized CSV",
+        "bars": len(data),
+        "from_utc": str(data.timestamp_utc.min()),
+        "to_utc": str(data.timestamp_utc.max()),
+        "configuration": {
+            "min_sl_spread_pct": 0.002, "squeeze_threshold": args.squeeze_threshold,
+            "blocked_hours_timezone": "Europe/Warsaw", "blocked_hours": ["00:00-07:30"],
+            "allow_overlapping_cycles": False, "commission_per_side": 0.62,
+            "slippage_ticks_per_side": args.slippage_ticks,
+        },
+        "with_squeeze_filter": standard,
+        "diagnostic_without_squeeze": diagnostic,
     }
-    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.output).write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print(json.dumps({k:v for k,v in report.items() if k != "cycle_details"}, indent=2))
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
+    for label, result in (("WITH SQUEEZE", standard), ("NO SQUEEZE DIAGNOSTIC", diagnostic)):
+        print(label)
+        print(json.dumps({k: v for k, v in result.items() if k != "cycle_details"}, indent=2))
+    print(f"Full report: {output}")
+
 
 if __name__ == "__main__":
     main()
