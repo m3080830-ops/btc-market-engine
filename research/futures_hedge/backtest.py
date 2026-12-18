@@ -29,7 +29,9 @@ def run_backtest(bars: pd.DataFrame, config: BacktestConfig | None = None) -> di
     signals: list[int] = []
     ratios: list[float] = []
     for i in range(len(bars) - 1):
-        if in_blocked_hours(bars.timestamp_utc.iloc[i], cfg.filter):
+        # The filter uses the completed signal bar; hour eligibility is checked
+        # at the actual next-bar-open execution timestamp.
+        if in_blocked_hours(bars.timestamp_utc.iloc[i + 1], cfg.filter):
             blocked_hours += 1
             continue
         allowed, ratio = squeeze_state(bars, i, cfg.filter, atr)
