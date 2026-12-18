@@ -17,7 +17,7 @@ def test_opens_both_legs_same_price_rr_1_to_3():
 def test_trailing_only_after_losing_leg_closes_at_minus_one_r():
     bt = HedgeBacktester(Config(sl_points=10, rr=3))
     data = bars([["2026-01-01T00:00:00Z",100,101,99,100,1],
-                 ["2026-01-01T00:01:00Z",100,111,89,100,1]])
+                 ["2026-01-01T00:01:00Z",100,100,89,95,1]])
     result = bt.run(data, signal_indices=[0])[0]
     legs = result["legs"]
     assert legs["LONG"]["exit_reason"] == "SL"
