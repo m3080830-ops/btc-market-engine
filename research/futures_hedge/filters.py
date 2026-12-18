@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import time
 from zoneinfo import ZoneInfo
 import pandas as pd
@@ -34,7 +34,8 @@ def in_blocked_hours(timestamp, config: FilterConfig) -> bool:
     local = ts.tz_convert(ZoneInfo(config.timezone)).time().replace(tzinfo=None)
     for start_s, end_s in config.blocked_windows:
         start, end = time.fromisoformat(start_s), time.fromisoformat(end_s)
-        if (start <= local < end) if start <= end else (local >= start or local < end):
+        blocked = start <= local < end if start <= end else (local >= start or local < end)
+        if blocked:
             return True
     return False
 
