@@ -1,0 +1,25 @@
+name: Research Futures Hedge Backtest
+on:
+  push:
+    branches: [research/futures-hedge-ls-m1]
+    paths:
+      - "research/futures_hedge/**"
+      - ".github/workflows/research-futures-hedge.yml"
+  workflow_dispatch:
+jobs:
+  test-and-backtest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r research/futures_hedge/requirements.txt
+      - run: python -m pytest -q research/futures_hedge/tests
+      - run: python research/futures_hedge/run_backtest.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: futures-hedge-7d-report
+          path: |
+            research/futures_hedge/backtest_report.json
+            research/futures_hedge/data/nq_1m_7d.csv
