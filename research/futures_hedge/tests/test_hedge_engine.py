@@ -129,8 +129,8 @@ def test_external_vendor_csv_uses_same_loader_contract(tmp_path):
     from research.futures_hedge.data_loader import load_csv
     path = tmp_path / "vendor.csv"
     path.write_text(
-        "timestamp_utc,open,high,low,close,volume\\n"
-        "2026-01-01T00:00:00Z,100,101,99,100.5,12\\n",
+        "timestamp_utc,open,high,low,close,volume\n"
+        "2026-01-01T00:00:00Z,100,101,99,100.5,12\n",
         encoding="utf-8",
     )
     loaded = load_csv(path)
