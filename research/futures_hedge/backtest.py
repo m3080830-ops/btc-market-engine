@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, field
 import pandas as pd
 
-from .costs import CostConfig
 from .filters import FilterConfig, atr_series, in_blocked_hours, squeeze_state
 from .hedge_engine import Config, HedgeBacktester
+from .costs import CostConfig
 from .swings import last_confirmed_swings
 
 
@@ -14,8 +14,8 @@ class BacktestConfig:
     base_r_points: float = 10.0
     min_sl_spread_pct: float = 0.002
     allow_overlapping_cycles: bool = False
-    filter: FilterConfig = FilterConfig()
-    costs: CostConfig = CostConfig()
+    filter: FilterConfig = field(default_factory=FilterConfig)
+    costs: CostConfig = field(default_factory=CostConfig)
 
 
 def run_backtest(bars: pd.DataFrame, config: BacktestConfig | None = None) -> dict:
@@ -28,7 +28,6 @@ def run_backtest(bars: pd.DataFrame, config: BacktestConfig | None = None) -> di
     blocked_hours = blocked_squeeze = candidates = 0
     signals: list[int] = []
     ratios: list[float] = []
-    # Evaluate only completed bar i; if accepted, enter at next bar's open.
     for i in range(len(bars) - 1):
         if in_blocked_hours(bars.timestamp_utc.iloc[i], cfg.filter):
             blocked_hours += 1
@@ -40,21 +39,18 @@ def run_backtest(bars: pd.DataFrame, config: BacktestConfig | None = None) -> di
         candidates += 1
         if ratio is not None:
             ratios.append(ratio)
-        signals.append(i + 1)
-    # Run sequentially. A completed cycle blocks new entries until the next bar.
-    engine_cfg = Config(
+        signals.append(i + 1)  # close-confirmed signal, next bar open execution
+    engine = HedgeBacktester(Config(
         sl_points=cfg.base_r_points, rr=3.0,
         point_value=cfg.costs.point_value, tick_size=cfg.costs.tick_size,
         commission_per_side=cfg.costs.commission_per_side,
         slippage_ticks_per_side=cfg.costs.slippage_ticks_per_side,
         allow_overlapping_cycles=cfg.allow_overlapping_cycles,
         min_sl_spread_pct=cfg.min_sl_spread_pct,
-    )
-    engine = HedgeBacktester(engine_cfg)
+    ))
     cycles = engine.run(bars, signal_indices=signals, pivots=pivots)
     gross_dollars = sum(c["gross_dollars"] for c in cycles)
     costs_dollars = sum(c["costs_dollars"] for c in cycles)
-    risk_dollars = sum(c["risk_dollars"] for c in cycles)
     return {
         "bars": len(bars), "cycles": len(cycles),
         "blocked_hours": blocked_hours, "blocked_squeeze": blocked_squeeze,
