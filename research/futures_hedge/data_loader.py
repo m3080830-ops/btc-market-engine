@@ -8,10 +8,18 @@ COLUMNS = ["timestamp_utc", "open", "high", "low", "close", "volume"]
 def normalize_ohlcv(frame: pd.DataFrame) -> pd.DataFrame:
     """Normalize yfinance or vendor OHLCV data to the simulator's CSV contract."""
     df = frame.copy()
-    if isinstance(df.columns, pd.MultiIndex):
-        df.columns = [c[0] for c in df.columns]
-    df = df.rename(columns={str(c).lower(): str(c).lower() for c in df.columns})
     required = ["open", "high", "low", "close", "volume"]
+    if isinstance(df.columns, pd.MultiIndex):
+        # yfinance may return either (field, ticker) or (ticker, field).
+        flattened = {}
+        for column in df.columns:
+            parts = [str(part).strip().lower() for part in column]
+            field = next((part for part in parts if part in required), None)
+            if field is not None:
+                flattened[field] = df[column]
+        df = pd.DataFrame(flattened, index=df.index)
+    else:
+        df.columns = [str(c).strip().lower() for c in df.columns]
     missing = [c for c in required if c not in df.columns]
     if missing:
         raise ValueError(f"Missing OHLCV columns: {missing}")
