@@ -45,3 +45,12 @@ def test_costs_four_sides_cycle_commission_and_slippage():
     assert result["commission_dollars"] == 2.48
     assert result["slippage_dollars"] == 2.00
     assert result["costs_dollars"] == 4.48
+
+def test_yfinance_multilevel_columns_normalize_to_vendor_csv_contract():
+    from research.futures_hedge.data_loader import normalize_ohlcv
+    cols = pd.MultiIndex.from_product([["Open","High","Low","Close","Volume"], ["NQ=F"]])
+    frame = pd.DataFrame([[100,102,99,101,50]], columns=cols,
+                         index=pd.to_datetime(["2026-01-01T00:00:00Z"]))
+    normalized = normalize_ohlcv(frame)
+    assert list(normalized.columns) == ["timestamp_utc","open","high","low","close","volume"]
+    assert normalized.iloc[0]["open"] == 100
