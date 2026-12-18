@@ -6,6 +6,7 @@ from pathlib import Path
 from research.futures_hedge.data_loader import download_last_7_days, load_csv
 from research.futures_hedge.backtest import BacktestConfig, run_backtest
 from research.futures_hedge.filters import FilterConfig
+from research.futures_hedge.costs import CostConfig
 
 
 def main():
@@ -22,10 +23,12 @@ def main():
     standard = run_backtest(data, BacktestConfig(
         base_r_points=args.sl_points,
         filter=FilterConfig(squeeze_threshold=args.squeeze_threshold, use_squeeze=True),
+        costs=CostConfig(slippage_ticks_per_side=args.slippage_ticks),
     ))
     diagnostic = run_backtest(data, BacktestConfig(
         base_r_points=args.sl_points,
         filter=FilterConfig(use_squeeze=False),
+        costs=CostConfig(slippage_ticks_per_side=args.slippage_ticks),
     ))
     report = {
         "symbol_price_feed": "NQ=F",
