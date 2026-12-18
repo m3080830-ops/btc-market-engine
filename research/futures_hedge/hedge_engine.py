@@ -3,9 +3,12 @@ from dataclasses import dataclass, asdict
 from typing import Optional
 import pandas as pd
 
+from .swings import confirmed_swings
+
+
 @dataclass
 class Config:
-    sl_points: float = 10.0
+    sl_points: float = 10.0  # base R in points; percentage floor may increase it
     rr: float = 3.0
     point_value: float = 2.0
     tick_size: float = 0.25
@@ -13,6 +16,9 @@ class Config:
     slippage_ticks_per_side: float = 1.0
     pivot_left: int = 2
     pivot_right: int = 2
+    min_sl_spread_pct: float = 0.002
+    allow_overlapping_cycles: bool = False
+
 
 @dataclass
 class Leg:
@@ -26,25 +32,15 @@ class Leg:
     trailing: bool = False
     realized_points: float = 0.0
 
+
 class HedgeBacktester:
     def __init__(self, config: Config | None = None):
         self.cfg = config or Config()
         if self.cfg.sl_points <= 0 or self.cfg.rr <= 0 or self.cfg.tick_size <= 0:
             raise ValueError("sl_points, rr and tick_size must be positive")
+        if self.cfg.min_sl_spread_pct < 0:
+            raise ValueError("min_sl_spread_pct must be non-negative")
         self.cycles = []
-
-    def _confirmed_pivots(self, bars: pd.DataFrame, i: int):
-        """Return pivots whose right-hand confirmation bar is i; only closed bars <= i are used."""
-        l, r = self.cfg.pivot_left, self.cfg.pivot_right
-        center = i - r
-        if center < l or i >= len(bars):
-            return None, None
-        lows = bars["low"].iloc[center-l:center+r+1].tolist()
-        highs = bars["high"].iloc[center-l:center+r+1].tolist()
-        # Strict comparisons avoid ambiguous equal-high/low plateaus.
-        pivot_low = bars["low"].iloc[center] if all(lows[r] < v for j, v in enumerate(lows) if j != l) else None
-        pivot_high = bars["high"].iloc[center] if all(highs[l] > v for j, v in enumerate(highs) if j != l) else None
-        return pivot_low, pivot_high
 
     def _exit(self, leg: Leg, price: float, reason: str):
         leg.active = False
@@ -52,31 +48,39 @@ class HedgeBacktester:
         leg.exit_reason = reason
         leg.realized_points = (price - leg.entry) if leg.side == "LONG" else (leg.entry - price)
 
-    def run(self, bars: pd.DataFrame, signal_indices=None):
+    def run(self, bars: pd.DataFrame, signal_indices=None, pivots: pd.DataFrame | None = None):
         required = {"timestamp_utc", "open", "high", "low", "close", "volume"}
         if not required.issubset(bars.columns):
             raise ValueError(f"bars must contain {sorted(required)}")
         bars = bars.sort_values("timestamp_utc").reset_index(drop=True)
         if bars.empty:
             return []
-        signals = set(signal_indices if signal_indices is not None else [0])
-        i, n = 0, len(bars)
-        while i < n:
-            if i not in signals:
-                i += 1
+        if pivots is None:
+            pivots = confirmed_swings(bars, self.cfg.pivot_left, self.cfg.pivot_right)
+        else:
+            pivots = pivots.reset_index(drop=True)
+        signals = sorted(set(signal_indices if signal_indices is not None else [0]))
+        i, n, signal_pos = 0, len(bars), 0
+        while i < n and signal_pos < len(signals):
+            while signal_pos < len(signals) and signals[signal_pos] < i:
+                signal_pos += 1
+            if signal_pos >= len(signals):
+                break
+            start_i = signals[signal_pos]
+            if start_i < i or start_i >= n:
+                signal_pos += 1
                 continue
-            entry = float(bars.iloc[i].open)
-            d, sl = self.cfg.sl_points, self.cfg.sl_points
-            long = Leg("LONG", entry, entry-sl, entry+self.cfg.rr*d)
-            short = Leg("SHORT", entry, entry+sl, entry-self.cfg.rr*d)
+            entry = float(bars.iloc[start_i].open)
+            total_spread = max(2.0 * self.cfg.sl_points, entry * self.cfg.min_sl_spread_pct)
+            r_points = total_spread / 2.0
+            long = Leg("LONG", entry, entry-r_points, entry+self.cfg.rr*r_points)
+            short = Leg("SHORT", entry, entry+r_points, entry-self.cfg.rr*r_points)
             legs = {"LONG": long, "SHORT": short}
             trail_active = False
-            last_pivot_low = last_pivot_high = None
-            start_i = i
-            j = i
+            j = start_i
             while j < n and any(x.active for x in legs.values()):
                 bar = bars.iloc[j]
-                # Apply stop/target tests before any newly confirmed pivot can move a stop.
+                # Conservative OHLC assumption: stop wins if stop and target are both touched.
                 for leg in legs.values():
                     if not leg.active:
                         continue
@@ -84,61 +88,64 @@ class HedgeBacktester:
                         hit_sl, hit_tp = float(bar.low) <= leg.sl, float(bar.high) >= leg.tp
                     else:
                         hit_sl, hit_tp = float(bar.high) >= leg.sl, float(bar.low) <= leg.tp
-                    if hit_sl:  # conservative when SL and TP are both touched in one M1 bar
+                    if hit_sl:
                         self._exit(leg, leg.sl, "SL")
                     elif hit_tp:
                         self._exit(leg, leg.tp, "TP")
-                stopped = [x for x in legs.values() if not x.active and x.exit_reason == "SL"]
-                if stopped and not trail_active:
-                    survivor = next((x for x in legs.values() if x.active), None)
-                    if survivor is not None:
-                        # For a symmetric hedge, the surviving leg is at +1R only if
-                        # the bar's range has crossed its +1R threshold.
-                        at_plus_r = (float(bar.high) >= survivor.entry + d) if survivor.side == "LONG" else (float(bar.low) <= survivor.entry - d)
-                        if at_plus_r:
-                            survivor.trailing = True
-                            trail_active = True
-                # A pivot is usable only at its right-confirmation candle close.
-                if j >= start_i and trail_active:
-                    p_low, p_high = self._confirmed_pivots(bars, j)
-                    survivor = next((x for x in legs.values() if x.active), None)
-                    if survivor:
-                        if survivor.side == "LONG" and p_low is not None:
-                            candidate = float(p_low)
-                            if candidate > survivor.sl and candidate < float(bar.close):
-                                survivor.sl = candidate
-                        elif survivor.side == "SHORT" and p_high is not None:
-                            candidate = float(p_high)
-                            if candidate < survivor.sl and candidate > float(bar.close):
-                                survivor.sl = candidate
+                stopped = any((not leg.active and leg.exit_reason == "SL") for leg in legs.values())
+                survivor = next((leg for leg in legs.values() if leg.active), None)
+                # With a symmetric hedge, the opposing survivor has reached +1R
+                # at the same price level where the stopped leg reaches -1R.
+                if stopped and survivor is not None and not trail_active:
+                    survivor.trailing = True
+                    trail_active = True
+                # Swings are indexed by their right-hand confirmation bar.
+                # A stop moved here becomes effective from the next candle.
+                if trail_active and survivor is not None and j < len(pivots):
+                    p_low = pivots.iloc[j].get("swing_low")
+                    p_high = pivots.iloc[j].get("swing_high")
+                    if survivor.side == "LONG" and pd.notna(p_low):
+                        candidate = float(p_low)
+                        if candidate > survivor.sl and candidate < float(bar.close):
+                            survivor.sl = candidate
+                    elif survivor.side == "SHORT" and pd.notna(p_high):
+                        candidate = float(p_high)
+                        if candidate < survivor.sl and candidate > float(bar.close):
+                            survivor.sl = candidate
                 if not any(x.active for x in legs.values()):
                     break
                 j += 1
-            # Mark remaining leg to last close, if data ends before exit.
+            end_i = min(j, n-1)
             for leg in legs.values():
                 if leg.active:
-                    px = float(bars.iloc[min(j, n-1)].close)
-                    self._exit(leg, px, "EOD")
-            self.cycles.append(self._summarize(start_i, min(j, n-1), legs))
-            i = max(j + 1, start_i + 1)
+                    self._exit(leg, float(bars.iloc[end_i].close), "EOD")
+            self.cycles.append(self._summarize(start_i, end_i, legs, r_points))
+            signal_pos += 1
+            if not self.cfg.allow_overlapping_cycles:
+                while signal_pos < len(signals) and signals[signal_pos] <= end_i:
+                    signal_pos += 1
+            i = end_i + 1
         return self.cycles
 
-    def _summarize(self, start_i, end_i, legs):
+    def _summarize(self, start_i, end_i, legs, r_points=None):
+        r_points = float(r_points if r_points is not None else self.cfg.sl_points)
         gross_points = sum(x.realized_points for x in legs.values())
-        # Four fills per completed L+S cycle; entry and exit on both legs.
         fills = sum(2 for _ in legs.values())
         commission = fills * self.cfg.commission_per_side
         slippage_points = fills * self.cfg.slippage_ticks_per_side * self.cfg.tick_size
         slippage_dollars = slippage_points * self.cfg.point_value
         gross_dollars = gross_points * self.cfg.point_value
         costs = commission + slippage_dollars
+        risk_dollars = r_points * self.cfg.point_value
         net_dollars = gross_dollars - costs
         return {
-            "start_index": start_i, "end_index": end_i,
+            "start_index": start_i, "end_index": end_i, "r_points": r_points,
+            "sl_distance_total": 2.0*r_points,
             "legs": {k: asdict(v) for k, v in legs.items()},
             "gross_points": gross_points, "gross_dollars": gross_dollars,
             "commission_dollars": commission, "slippage_dollars": slippage_dollars,
             "costs_dollars": costs, "net_dollars": net_dollars,
-            "gross_R": gross_points / self.cfg.sl_points,
-            "net_R": net_dollars / (self.cfg.sl_points * self.cfg.point_value),
+            "risk_dollars": risk_dollars,
+            "gross_R": gross_dollars / risk_dollars,
+            "net_R": net_dollars / risk_dollars,
         }
