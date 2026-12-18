@@ -27,7 +27,7 @@ $2/point, 0.25-point tick ($0.50/tick), $0.62 per side, and configurable slippag
 ```bash
 pip install -r research/futures_hedge/requirements.txt
 python -m pytest -q research/futures_hedge/tests
-python research/futures_hedge/run_backtest.py
+python -m research.futures_hedge.run_backtest
 ```
 
 The report runs the same seven-day bars twice: with the squeeze filter and as a diagnostic without squeeze. This is a rule-based research simulation, not live MNQ execution or evidence of profitability. The Yahoo feed is NQ=F; the P&L multiplier models MNQ.
