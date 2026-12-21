@@ -31,9 +31,11 @@ jobs:
       - run: pip install -r research/futures_hedge/requirements.txt
       - run: python -m pytest -q research/futures_hedge/tests
       - run: python -m research.futures_hedge.run_ema20_return
+      - run: python -m research.futures_hedge.run_exit_variants
       - uses: actions/upload-artifact@v4
         with:
           name: futures-hedge-ema20-return-7d-report
           path: |
             research/futures_hedge/ema20_return_report.json
+            research/futures_hedge/ema20_exit_variants_report.json
             research/futures_hedge/data/nq_1m_7d.csv
