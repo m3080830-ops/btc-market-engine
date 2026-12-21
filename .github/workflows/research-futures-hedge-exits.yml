@@ -1,0 +1,39 @@
+name: Research Futures Hedge Exit Variants
+on:
+  push:
+    branches: [research/futures-hedge-ls-m1]
+    paths:
+      - "research/futures_hedge/**"
+      - ".github/workflows/research-futures-hedge-exits.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  test-and-backtest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore exact same 7-day NQ=F M1 source sample
+        uses: actions/download-artifact@v4
+        with:
+          name: futures-hedge-7d-report
+          run-id: 50281858397
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: /tmp/previous-nq-7d
+      - name: Copy fixed source candles
+        run: |
+          mkdir -p research/futures_hedge/data
+          cp /tmp/previous-nq-7d/data/nq_1m_7d.csv research/futures_hedge/data/nq_1m_7d.csv
+      - run: pip install -r research/futures_hedge/requirements.txt
+      - run: python -m pytest -q research/futures_hedge/tests
+      - run: python -m research.futures_hedge.run_exit_variants
+      - uses: actions/upload-artifact@v4
+        with:
+          name: futures-hedge-ema20-exit-variants-7d-report
+          path: |
+            research/futures_hedge/ema20_exit_variants_report.json
+            research/futures_hedge/data/nq_1m_7d.csv

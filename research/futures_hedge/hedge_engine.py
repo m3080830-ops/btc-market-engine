@@ -8,8 +8,9 @@ from .swings import confirmed_swings
 
 @dataclass
 class Config:
-    sl_points: float = 10.0  # base R in points; percentage floor may increase it
+    sl_points: float = 10.0
     rr: float = 3.0
+    tp_enabled: bool = True
     point_value: float = 2.0
     tick_size: float = 0.25
     commission_per_side: float = 0.62
@@ -25,7 +26,7 @@ class Leg:
     side: str
     entry: float
     sl: float
-    tp: float
+    tp: Optional[float]
     active: bool = True
     exit_price: Optional[float] = None
     exit_reason: Optional[str] = None
@@ -40,6 +41,8 @@ class HedgeBacktester:
             raise ValueError("sl_points, rr and tick_size must be positive")
         if self.cfg.min_sl_spread_pct < 0:
             raise ValueError("min_sl_spread_pct must be non-negative")
+        if self.cfg.pivot_left < 1 or self.cfg.pivot_right < 1:
+            raise ValueError("pivot_left and pivot_right must be >= 1")
         self.cycles = []
 
     def _exit(self, leg: Leg, price: float, reason: str):
@@ -73,34 +76,38 @@ class HedgeBacktester:
             entry = float(bars.iloc[start_i].open)
             total_spread = max(2.0 * self.cfg.sl_points, entry * self.cfg.min_sl_spread_pct)
             r_points = total_spread / 2.0
-            long = Leg("LONG", entry, entry-r_points, entry+self.cfg.rr*r_points)
-            short = Leg("SHORT", entry, entry+r_points, entry-self.cfg.rr*r_points)
+            long_tp = entry + self.cfg.rr * r_points if self.cfg.tp_enabled else None
+            short_tp = entry - self.cfg.rr * r_points if self.cfg.tp_enabled else None
+            long = Leg("LONG", entry, entry-r_points, long_tp)
+            short = Leg("SHORT", entry, entry+r_points, short_tp)
             legs = {"LONG": long, "SHORT": short}
             trail_active = False
             j = start_i
             while j < n and any(x.active for x in legs.values()):
                 bar = bars.iloc[j]
-                # Conservative OHLC assumption: stop wins if stop and target are both touched.
+                # Conservative OHLC assumption: each leg's stop wins if its SL and TP
+                # are both touched in the same candle.
                 for leg in legs.values():
                     if not leg.active:
                         continue
                     if leg.side == "LONG":
-                        hit_sl, hit_tp = float(bar.low) <= leg.sl, float(bar.high) >= leg.tp
+                        hit_sl = float(bar.low) <= leg.sl
+                        hit_tp = leg.tp is not None and float(bar.high) >= leg.tp
                     else:
-                        hit_sl, hit_tp = float(bar.high) >= leg.sl, float(bar.low) <= leg.tp
+                        hit_sl = float(bar.high) >= leg.sl
+                        hit_tp = leg.tp is not None and float(bar.low) <= leg.tp
                     if hit_sl:
                         self._exit(leg, leg.sl, "SL")
                     elif hit_tp:
                         self._exit(leg, leg.tp, "TP")
                 stopped = any((not leg.active and leg.exit_reason == "SL") for leg in legs.values())
                 survivor = next((leg for leg in legs.values() if leg.active), None)
-                # With a symmetric hedge, the opposing survivor has reached +1R
-                # at the same price level where the stopped leg reaches -1R.
+                # The surviving leg starts trailing only after the opposing leg is stopped.
                 if stopped and survivor is not None and not trail_active:
                     survivor.trailing = True
                     trail_active = True
-                # Swings are indexed by their right-hand confirmation bar.
-                # A stop moved here becomes effective from the next candle.
+                # A 2-left / 2-right pivot is available only after the second right
+                # M1 candle has closed. A newly moved stop applies from the next candle.
                 if trail_active and survivor is not None and j < len(pivots):
                     p_low = pivots.iloc[j].get("swing_low")
                     p_high = pivots.iloc[j].get("swing_high")
@@ -141,6 +148,7 @@ class HedgeBacktester:
         return {
             "start_index": start_i, "end_index": end_i, "r_points": r_points,
             "sl_distance_total": 2.0*r_points,
+            "risk_dollars_per_leg": risk_dollars,
             "legs": {k: asdict(v) for k, v in legs.items()},
             "gross_points": gross_points, "gross_dollars": gross_dollars,
             "commission_dollars": commission, "slippage_dollars": slippage_dollars,
