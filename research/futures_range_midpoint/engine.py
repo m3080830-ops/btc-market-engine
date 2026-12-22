@@ -1,6 +1,7 @@
 from __future__ import annotations
 import json
 from pathlib import Path
+from zoneinfo import ZoneInfo
 import pandas as pd
 
 MIN_RANGE_PCT = 0.003
@@ -71,17 +72,28 @@ def run_one(m1, ranges, trail_tf):
             ts=m5.timestamp_utc.iloc[ai]
             mi=int(m1.timestamp_utc.searchsorted(ts,side="left"))
             if mi < len(m1): avail.append((mi,side,price))
-    trades=[]; next_free=0
+    trades=[]; next_free=0; dead_hour_rejections=0
     for start,lo,hi,why in ranges:
         if start < next_free or start >= len(m1): continue
         mid=(lo+hi)/2
         # First M1 bar from availability onward whose range touches midpoint.
         ent=None
+        blocked_dead_hours=0
+        warsaw=ZoneInfo("Europe/Warsaw")
         for i in range(start,len(m1)):
             bar=m1.iloc[i]
             if bar.low <= mid <= bar.high:
-                ent=i; break
-        if ent is None: continue
+                local_time=m1.timestamp_utc.iloc[i].tz_convert(warsaw)
+                minute_of_day=local_time.hour*60+local_time.minute
+                if 0 <= minute_of_day < 450:
+                    blocked_dead_hours += 1
+                    break
+                ent=i
+                break
+        if ent is None:
+            if blocked_dead_hours:
+                dead_hour_rejections += 1
+            continue
         entry=mid
         buffer=entry*SL_BUFFER_PCT
         sl_long=lo-buffer; sl_short=hi+buffer
@@ -139,7 +151,8 @@ def run_one(m1, ranges, trail_tf):
     eq=peak=dd=0.0
     for t in trades:
         eq+=t["net_dollars"]; peak=max(peak,eq); dd=max(dd,peak-eq)
-    return {"trades":len(trades),"net_dollars":sum(t["net_dollars"] for t in trades),
+    return {"trades":len(trades),"dead_hour_rejections":dead_hour_rejections,
+      "net_dollars":sum(t["net_dollars"] for t in trades),
       "net_R":sum(t["net_R"] for t in trades),"max_drawdown_dollars":dd,"details":trades}
 
 def main():
@@ -149,6 +162,7 @@ def main():
     report={"model":"range midpoint L+S hedge; no EMA inputs","bars":len(df),
       "from_utc":str(df.timestamp_utc.min()),"to_utc":str(df.timestamp_utc.max()),
       "assumptions":{"min_range_pct":MIN_RANGE_PCT,"sl_buffer_pct":SL_BUFFER_PCT,
+       "dead_hours":"00:00-07:30 Europe/Warsaw; midpoint touches in this window are rejected; no deferred entry",
        "range_A":"consecutive alternating confirmed M1 pivots, 3 left + 3 right",
        "range_B":"8 fully closed M5 bars after confirmed alternating M5 impulse pivots (2+2)",
        "entry":"midpoint touch, filled at midpoint; M1 OHLC ambiguity resolved against the position",
