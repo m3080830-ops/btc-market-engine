@@ -1,0 +1,39 @@
+name: Research Range Midpoint Hedge Backtest
+on:
+  push:
+    branches: [research/futures-hedge-ls-m1]
+    paths:
+      - "research/futures_range_midpoint/**"
+      - ".github/workflows/research-futures-range-midpoint.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  run-range-midpoint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore fixed 7-day NQ=F M1 source sample
+        uses: actions/download-artifact@v4
+        with:
+          name: futures-hedge-7d-report
+          run-id: 50281858397
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: /tmp/source
+      - name: Prepare isolated research data
+        run: |
+          mkdir -p research/futures_range_midpoint/data
+          cp /tmp/source/data/nq_1m_7d.csv research/futures_range_midpoint/data/nq_1m_7d.csv
+      - run: pip install pandas pytest
+      - run: python -m pytest -q research/futures_range_midpoint/tests
+      - run: python -m research.futures_range_midpoint.engine
+      - uses: actions/upload-artifact@v4
+        with:
+          name: range-midpoint-hedge-ab-report
+          path: |
+            research/futures_range_midpoint/report.json
+            research/futures_range_midpoint/data/nq_1m_7d.csv
