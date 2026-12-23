@@ -39,7 +39,8 @@ jobs:
           MEXC_TAKER_FEE_RATE: ${{ vars.MEXC_TAKER_FEE_RATE }}
           MEXC_SLIPPAGE_BUFFER_BPS: ${{ vars.MEXC_SLIPPAGE_BUFFER_BPS }}
         run: |
-          python tools/trend_only_btc_postdeploy_m1.py | tee trend-only-btc-m1-console.txt
+          set -o pipefail
+          python tools/trend_only_btc_postdeploy_m1.py 2>&1 | tee trend-only-btc-m1-console.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
