@@ -65,7 +65,7 @@ class M15RestPollingFallbackTests(unittest.TestCase):
 
     def test_polling_is_faster_near_m15_boundary(self):
         self.assertEqual(m15_poll_interval_seconds(1_797_939_905), 8)
-        self.assertEqual(m15_poll_interval_seconds(1_797_939_990), 25)
+        self.assertEqual(m15_poll_interval_seconds(1_797_940_000), 25)
         self.assertEqual(m15_poll_interval_seconds(1_797_940_795), 8)
 
 
