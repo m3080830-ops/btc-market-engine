@@ -2114,6 +2114,8 @@ def _live_refresh_impl(trigger_symbol=None, trigger_source=None, candle_close_ts
                         break
 
             if not h4 or not h1 or not m15 or not m1:
+                if trigger_symbol == symbol and candle_close_ts is not None:
+                    trigger_analysis_failed = True
                 print(
                     f"LIVE_ANALYSIS symbol={symbol} result=SKIP "
                     f"reason=MARKET_DATA_MISSING h4={len(h4 or [])} "
