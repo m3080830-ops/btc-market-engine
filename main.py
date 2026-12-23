@@ -18,6 +18,7 @@ from strategy import (
     build_entry,
     MIN_RR as STRATEGY_MIN_RR,
 )
+from m15_polling import claim_m15_close, m15_poll_interval_seconds
 
 try:
     from mexc_futures_live import MexcFuturesLive
@@ -44,7 +45,7 @@ SYMBOL_LABELS = {"BTC_USDT": "BTC", "ETH_USDT": "ETH"}
 
 BASE_URL = "https://api.mexc.com/api/v1/contract/kline"
 
-POLL_SECONDS = 30  # M1 trailing and position reconciliation; M15 triggers use WebSocket.
+POLL_SECONDS = 30  # M1 trailing and position reconciliation; M15 signals use independent REST/WS close events.
 
 DB_FILE = os.environ.get("DB_FILE", "/data/market_history.db")
 
@@ -235,6 +236,14 @@ def init_db():
             c.execute("DROP TABLE setups_legacy")
 
         c.execute("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT)")
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS m15_signal_cursor (
+                symbol TEXT PRIMARY KEY,
+                candle_close_ts INTEGER NOT NULL,
+                source TEXT NOT NULL,
+                triggered_at INTEGER NOT NULL
+            )
+        """)
         # User explicitly removed SOL from the product: purge old SOL history too.
         c.execute("DELETE FROM setups WHERE symbol='SOL_USDT'")
         c.execute("CREATE INDEX IF NOT EXISTS idx_setups_symbol_time ON setups(symbol, setup_time DESC)")
@@ -2042,7 +2051,7 @@ def manage_open_positions(symbol, m1, m15, live_executor=None):
             )
         update_setup(row["setup_time"], symbol=symbol, **fields)
 
-def _live_refresh_impl():
+def _live_refresh_impl(trigger_symbol=None, trigger_source=None, candle_close_ts=None):
     errors = []
 
     for symbol in SYMBOLS:
@@ -2109,11 +2118,27 @@ def _live_refresh_impl():
                     flush=True,
                 )
                 continue
-            print(
-                f"LIVE_ANALYSIS symbol={symbol} event=START "
-                f"m15_last={m15[-1].get('time')} price={m15[-1].get('close')}",
-                flush=True,
+            signal_triggered = (
+                trigger_symbol == symbol
+                and candle_close_ts is not None
+                and int(m15[-1].get("time", 0)) >= int(candle_close_ts)
             )
+            if trigger_symbol == symbol and candle_close_ts is not None and not signal_triggered:
+                print(
+                    f"M15_SIGNAL_DEFERRED symbol={symbol} source={trigger_source} "
+                    f"candle_close_ts={int(candle_close_ts)} "
+                    f"latest_rest_candle_ts={m15[-1].get('time')} "
+                    "reason=REST_CANDLE_NOT_VISIBLE",
+                    flush=True,
+                )
+
+            if signal_triggered:
+                print(
+                    f"LIVE_ANALYSIS symbol={symbol} event=START "
+                    f"source={trigger_source} candle_close_ts={int(candle_close_ts)} "
+                    f"m15_last={m15[-1].get('time')} price={m15[-1].get('close')}",
+                    flush=True,
+                )
 
             with db_conn() as conn:
                 active = conn.execute(
@@ -2158,11 +2183,9 @@ def _live_refresh_impl():
 
             # In LIVE mode, PAPER history must never suppress fresh signal detection.
             # The LIVE adapter independently enforces one exchange position per symbol.
-            if not active or symbol in LIVE_EXECUTORS:
-                decision_ts = M15_WS_LAST_CANDLE.get(symbol)
-                if decision_ts is None:
-                    decision_ts = (now_ts() // 900) * 900
-                setup = find_latest_setup(h4, h1, m15, d1, as_of_ts=int(decision_ts))
+            if signal_triggered and (not active or symbol in LIVE_EXECUTORS):
+                decision_ts = int(candle_close_ts)
+                setup = find_latest_setup(h4, h1, m15, d1, as_of_ts=decision_ts)
                 if not setup:
                     print(
                         f"LIVE_ANALYSIS symbol={symbol} result=NO_SETUP",
@@ -2321,8 +2344,8 @@ def _live_refresh_impl():
     state_set("last_live_update", now_ts())
     state_set("latest_error", " | ".join(errors))
 
-def live_refresh():
-    """Serialize REST refreshes shared by the 30s manager and M15 WebSocket."""
+def live_refresh(trigger_symbol=None, trigger_source=None, candle_close_ts=None):
+    """Serialize refreshes; only an explicit, deduplicated M15 close triggers signal analysis."""
     waiting_since = time.monotonic()
     LIVE_REFRESH_LOCK.acquire()
     lock_wait_ms = int((time.monotonic() - waiting_since) * 1000)
@@ -2333,7 +2356,11 @@ def live_refresh():
                 f"LIVE_REFRESH lock_wait_ms={lock_wait_ms}",
                 flush=True,
             )
-        return _live_refresh_impl()
+        return _live_refresh_impl(
+            trigger_symbol=trigger_symbol,
+            trigger_source=trigger_source,
+            candle_close_ts=candle_close_ts,
+        )
     finally:
         elapsed_ms = int((time.monotonic() - refresh_started) * 1000)
         if elapsed_ms >= 1000:
@@ -2345,8 +2372,92 @@ def live_refresh():
         LIVE_REFRESH_LOCK.release()
 
 
+def trigger_m15_analysis(symbol, candle_close_ts, source):
+    """Atomically claim one UTC M15 close and run its signal analysis once."""
+    candle_close_ts = int(candle_close_ts)
+    if symbol not in SYMBOLS or candle_close_ts <= 0:
+        return False
+    with db_conn() as conn:
+        claimed = claim_m15_close(
+            conn, symbol, candle_close_ts, source=source, triggered_at=now_ts()
+        )
+    if not claimed:
+        print(
+            f"M15_CANDLE_CLOSED status=DUPLICATE symbol={symbol} "
+            f"source={source} candle_close_ts={candle_close_ts}",
+            flush=True,
+        )
+        return False
+    delay_ms = max(0, int((time.time() - candle_close_ts) * 1000))
+    print(
+        f"M15_CANDLE_CLOSED symbol={symbol} source={source} "
+        f"candle_close_ts={candle_close_ts} delay_ms={delay_ms}",
+        flush=True,
+    )
+    live_refresh(
+        trigger_symbol=symbol,
+        trigger_source=source,
+        candle_close_ts=candle_close_ts,
+    )
+    return True
+
+
+def mexc_m15_rest_poll_loop():
+    """Independent REST fallback; never depends on the MEXC WebSocket lifecycle."""
+    retry_at = {symbol: 0.0 for symbol in SYMBOLS}
+    backoff = {symbol: 5 for symbol in SYMBOLS}
+    while True:
+        for symbol in SYMBOLS:
+            if time.monotonic() < retry_at[symbol]:
+                continue
+            try:
+                rows = get_klines(symbol, "Min15", 2)
+                if not rows:
+                    print(
+                        f"M15_REST_POLL status=EMPTY symbol={symbol}",
+                        flush=True,
+                    )
+                    continue
+                # MEXC timestamps each M15 bar by its UTC open. The first
+                # appearance of the next bar's open timestamp is the close
+                # boundary of the preceding, fully closed M15 candle.
+                candle_close_ts = int(rows[-1]["time"])
+                trigger_m15_analysis(symbol, candle_close_ts, "REST_POLL")
+                retry_at[symbol] = 0.0
+                backoff[symbol] = 5
+            except urllib.error.HTTPError as exc:
+                code = int(getattr(exc, "code", 0) or 0)
+                wait_s = backoff[symbol] if code == 429 else min(backoff[symbol], 15)
+                retry_at[symbol] = time.monotonic() + wait_s
+                backoff[symbol] = min(backoff[symbol] * 2, 60)
+                print(
+                    f"M15_REST_POLL status=HTTP_ERROR symbol={symbol} "
+                    f"http_status={code} retry_in_s={wait_s}",
+                    flush=True,
+                )
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                wait_s = backoff[symbol]
+                retry_at[symbol] = time.monotonic() + wait_s
+                backoff[symbol] = min(backoff[symbol] * 2, 60)
+                print(
+                    f"M15_REST_POLL status=NETWORK_ERROR symbol={symbol} "
+                    f"error={type(exc).__name__} retry_in_s={wait_s}",
+                    flush=True,
+                )
+            except Exception as exc:
+                wait_s = backoff[symbol]
+                retry_at[symbol] = time.monotonic() + wait_s
+                backoff[symbol] = min(backoff[symbol] * 2, 60)
+                print(
+                    f"M15_REST_POLL status=ERROR symbol={symbol} "
+                    f"error={type(exc).__name__} retry_in_s={wait_s}",
+                    flush=True,
+                )
+        time.sleep(m15_poll_interval_seconds(now_ts()))
+
+
 def mexc_m15_websocket_loop():
-    """Wake the strategy immediately when MEXC starts a new M15 candle."""
+    """Optional low-latency M15 source; REST polling remains authoritative fallback."""
     try:
         import websocket
     except ImportError:
@@ -2404,12 +2515,7 @@ def mexc_m15_websocket_loop():
             # First push after startup/reconnect only seeds state; a later
             # candle rollover proves the previous M15 candle has closed.
             if previous is not None and candle_time > previous:
-                print(
-                    f"MEXC_WS event=M15_CANDLE_CLOSED symbol={symbol} "
-                    f"closed_candle={previous} next_candle={candle_time}",
-                    flush=True,
-                )
-                live_refresh()
+                trigger_m15_analysis(symbol, candle_time, "WS")
         except Exception as exc:
             print(f"MEXC_WS event=MESSAGE_ERROR error={type(exc).__name__} detail={str(exc)[:140]}", flush=True)
 
@@ -5568,8 +5674,9 @@ def engine_loop():
     else:
         rebuild_history()
 
-    # M15 close events trigger immediately over WebSocket; 30s REST loop
-    # remains for closed-M1 trailing and position reconciliation.
+    # REST close polling is independent of the optional WebSocket transport.
+    # Position management keeps its separate 30s refresh cadence.
+    threading.Thread(target=mexc_m15_rest_poll_loop, daemon=True).start()
     threading.Thread(target=mexc_m15_websocket_loop, daemon=True).start()
 
     while True:
