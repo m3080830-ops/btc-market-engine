@@ -18,7 +18,7 @@ from strategy import (
     build_entry,
     MIN_RR as STRATEGY_MIN_RR,
 )
-from m15_polling import claim_m15_close, m15_poll_interval_seconds
+from m15_polling import claim_m15_close, last_claimed_m15_close, m15_poll_interval_seconds
 
 try:
     from mexc_futures_live import MexcFuturesLive
@@ -2053,6 +2053,7 @@ def manage_open_positions(symbol, m1, m15, live_executor=None):
 
 def _live_refresh_impl(trigger_symbol=None, trigger_source=None, candle_close_ts=None):
     errors = []
+    claimed_trigger = False
 
     for symbol in SYMBOLS:
         try:
@@ -2131,14 +2132,32 @@ def _live_refresh_impl(trigger_symbol=None, trigger_source=None, candle_close_ts
                     "reason=REST_CANDLE_NOT_VISIBLE",
                     flush=True,
                 )
-
-            if signal_triggered:
-                print(
-                    f"LIVE_ANALYSIS symbol={symbol} event=START "
-                    f"source={trigger_source} candle_close_ts={int(candle_close_ts)} "
-                    f"m15_last={m15[-1].get('time')} price={m15[-1].get('close')}",
-                    flush=True,
-                )
+            elif signal_triggered:
+                with db_conn() as cursor_conn:
+                    claimed_trigger = claim_m15_close(
+                        cursor_conn, symbol, int(candle_close_ts),
+                        source=trigger_source or "UNKNOWN", triggered_at=now_ts(),
+                    )
+                if claimed_trigger:
+                    delay_ms = max(0, int((time.time() - int(candle_close_ts)) * 1000))
+                    print(
+                        f"M15_CANDLE_CLOSED symbol={symbol} source={trigger_source} "
+                        f"candle_close_ts={int(candle_close_ts)} delay_ms={delay_ms}",
+                        flush=True,
+                    )
+                    print(
+                        f"LIVE_ANALYSIS symbol={symbol} event=START "
+                        f"source={trigger_source} candle_close_ts={int(candle_close_ts)} "
+                        f"m15_last={m15[-1].get('time')} price={m15[-1].get('close')}",
+                        flush=True,
+                    )
+                else:
+                    signal_triggered = False
+                    print(
+                        f"M15_CANDLE_CLOSED status=DUPLICATE symbol={symbol} "
+                        f"source={trigger_source} candle_close_ts={int(candle_close_ts)}",
+                        flush=True,
+                    )
 
             with db_conn() as conn:
                 active = conn.execute(
@@ -2343,6 +2362,7 @@ def _live_refresh_impl(trigger_symbol=None, trigger_source=None, candle_close_ts
 
     state_set("last_live_update", now_ts())
     state_set("latest_error", " | ".join(errors))
+    return claimed_trigger
 
 def live_refresh(trigger_symbol=None, trigger_source=None, candle_close_ts=None):
     """Serialize refreshes; only an explicit, deduplicated M15 close triggers signal analysis."""
@@ -2373,33 +2393,15 @@ def live_refresh(trigger_symbol=None, trigger_source=None, candle_close_ts=None)
 
 
 def trigger_m15_analysis(symbol, candle_close_ts, source):
-    """Atomically claim one UTC M15 close and run its signal analysis once."""
+    """Request analysis for an M15 boundary; claim only after REST data is visible."""
     candle_close_ts = int(candle_close_ts)
     if symbol not in SYMBOLS or candle_close_ts <= 0:
         return False
-    with db_conn() as conn:
-        claimed = claim_m15_close(
-            conn, symbol, candle_close_ts, source=source, triggered_at=now_ts()
-        )
-    if not claimed:
-        print(
-            f"M15_CANDLE_CLOSED status=DUPLICATE symbol={symbol} "
-            f"source={source} candle_close_ts={candle_close_ts}",
-            flush=True,
-        )
-        return False
-    delay_ms = max(0, int((time.time() - candle_close_ts) * 1000))
-    print(
-        f"M15_CANDLE_CLOSED symbol={symbol} source={source} "
-        f"candle_close_ts={candle_close_ts} delay_ms={delay_ms}",
-        flush=True,
-    )
-    live_refresh(
+    return bool(live_refresh(
         trigger_symbol=symbol,
         trigger_source=source,
         candle_close_ts=candle_close_ts,
-    )
-    return True
+    ))
 
 
 def mexc_m15_rest_poll_loop():
@@ -2422,7 +2424,10 @@ def mexc_m15_rest_poll_loop():
                 # appearance of the next bar's open timestamp is the close
                 # boundary of the preceding, fully closed M15 candle.
                 candle_close_ts = int(rows[-1]["time"])
-                trigger_m15_analysis(symbol, candle_close_ts, "REST_POLL")
+                with db_conn() as conn:
+                    last_claimed = last_claimed_m15_close(conn, symbol)
+                if candle_close_ts > last_claimed:
+                    trigger_m15_analysis(symbol, candle_close_ts, "REST_POLL")
                 retry_at[symbol] = 0.0
                 backoff[symbol] = 5
             except urllib.error.HTTPError as exc:
