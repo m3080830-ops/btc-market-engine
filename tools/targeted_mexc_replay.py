@@ -1,123 +1,177 @@
-import json, time, urllib.request, urllib.parse, importlib.util
+#!/usr/bin/env python3
+"""Read-only BTC MEXC post-deployment TREND-only strict M1 replay.
+
+The script imports the repository's existing production strategy and the
+validated chronological M1 runner. It changes no production module.
+"""
+from __future__ import annotations
+
+import csv
+import importlib.util
+import json
+import os
+import sys
 from datetime import datetime, timezone
 
-spec = importlib.util.spec_from_file_location("strategy", "strategy.py")
-s = importlib.util.module_from_spec(spec); spec.loader.exec_module(s)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 
-STEP={"Min15":900,"Min60":3600,"Hour4":14400,"Day1":86400}
-BASE="https://contract.mexc.com/api/v1/contract/kline/"
+RUNNER_PATH = os.path.join(ROOT, "tools", "full_week_m1_production_backtest.py")
+spec = importlib.util.spec_from_file_location("strict_m1_runner", RUNNER_PATH)
+runner = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = runner
+spec.loader.exec_module(runner)
 
-def ts(dt): return int(datetime.strptime(dt,"%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc).timestamp())
-def fetch(symbol, interval, start, end):
-    q=urllib.parse.urlencode({"interval":interval,"start":start,"end":end})
-    req=urllib.request.Request(BASE+symbol+"?"+q,headers={"User-Agent":"BTC-Market-Engine-ReadOnly-Replay/1.0"})
-    last=None
-    for attempt in range(7):
-        try:
-            with urllib.request.urlopen(req,timeout=45) as response:
-                payload=json.loads(response.read())
-            break
-        except Exception as exc:
-            last=exc
-            if attempt == 6: raise
-            time.sleep(min(2 ** attempt, 30))
+# First full M1 candle whose open is at/after the verified main merge time.
+START = int(datetime.fromisoformat("2026-12-16T08:16:00+00:00").timestamp())
+# End-exclusive: last included M1 candle opens at 06:59 UTC and closes at 07:00.
+END = int(datetime.fromisoformat("2026-12-23T07:00:00+00:00").timestamp())
+SYMBOL = "BTC_USDT"
+WARMUP_DAYS = {"Min1": 22, "Min15": 30, "Min60": 30, "Hour4": 30, "Day1": 75}
+MIN_STOP_PCT = 0.005
+OUT = os.path.join(ROOT, "backtest-output", "trend-only-btc-m1-20261216-23")
+os.makedirs(OUT, exist_ok=True)
+
+
+def iso(ts: int) -> str:
+    return datetime.fromtimestamp(int(ts), timezone.utc).isoformat()
+
+
+def main() -> None:
+    runner.START = START
+    runner.END = END
+    runner.PERIOD_SECONDS = END - START
+    runner.SYMBOLS = (SYMBOL,)
+    runner.WARMUP_DAYS = WARMUP_DAYS
+
+    # These are the replay's estimates. The live adapter's account-specific
+    # realTakerFee comes from authenticated MEXC metadata and is not exposed
+    # to this read-only public-market-data workflow.
+    runner.TAKER_FEE_RATE = float(os.getenv("MEXC_TAKER_FEE_RATE", "0.0008"))
+    runner.SLIPPAGE_BUFFER_BPS_PER_SIDE = float(
+        os.getenv("MEXC_SLIPPAGE_BUFFER_BPS", "5")
+    )
+
+    data = {}
+    manifest = {}
+    for interval, days in WARMUP_DAYS.items():
+        fetch_start = START - days * 86400
+        rows, pages = runner.fetch(SYMBOL, interval, fetch_start, END - 1)
+        data[interval] = rows
+        manifest[interval] = {
+            "candles_downloaded": len(rows),
+            "api_batches": pages,
+            "warmup_days_requested": days,
+            "first_open_utc": iso(rows[0]["time"]),
+            "last_open_utc": iso(rows[-1]["time"]),
+        }
+        path = os.path.join(OUT, f"{SYMBOL}_{interval}.csv")
+        with open(path, "w", newline="") as f:
+            writer = csv.DictWriter(
+                f, fieldnames=["time", "open", "high", "low", "close", "vol"]
+            )
+            writer.writeheader()
+            writer.writerows(rows)
+        print(
+            f"DOWNLOADED {SYMBOL} {interval}: {len(rows)} candles "
+            f"in {pages} MEXC API batches",
+            flush=True,
+        )
+
+    print("STRICT M1 REPLAY START", flush=True)
+    result = runner.process_symbol(
+        SYMBOL,
+        data,
+        "TREND_ONLY_live_min_stop_0_5pct",
+        MIN_STOP_PCT,
+        MIN_STOP_PCT,
+    )
+    closed = result["closed_trades"]
+    opened = result["open_at_end"]
+
+    non_trend = [
+        trade for trade in closed
+        if not str(trade.get("setup_model", "")).upper().startswith("TREND")
+    ]
+    if non_trend:
+        raise RuntimeError(f"TREND-only replay emitted non-TREND trades: {non_trend[:3]}")
+
+    summary = runner.summarize(closed)
+    expected_m1 = (END - START) // 60
+    if result["m1_processed"] != expected_m1:
+        raise RuntimeError(
+            f"M1 count mismatch: expected {expected_m1}, got {result['m1_processed']}"
+        )
+
+    report = {
+        "status": "COMPLETED",
+        "symbol": SYMBOL,
+        "strategy_commit": "210a5f8f7c2fa4b3d1e36f665186b3998d0b4ec3",
+        "strategy_branch": "main",
+        "period": {
+            "deployment_merge_utc": "2026-12-16T08:15:52+00:00",
+            "deployment_merge_warsaw": "2026-12-16T09:15:52+01:00",
+            "first_included_m1_open_utc": iso(START),
+            "first_included_m1_open_warsaw": "2026-12-16T09:16:00+01:00",
+            "end_exclusive_utc": iso(END),
+            "end_exclusive_warsaw": "2026-12-23T08:00:00+01:00",
+            "m1_expected_and_processed": expected_m1,
+        },
+        "methodology": {
+            "chronology": "Ascending M1 loop. Every decision is made at the current M1 open after the previous M1 candle has closed.",
+            "entry": "find_latest_setup is evaluated only on M15 close boundaries. A signal is accepted only when signal_time + 900 seconds equals the decision boundary; entry is the current M1 open.",
+            "higher_timeframes": "Only fully closed M15/H1/H4/D1 candles are visible at each decision boundary; runner assertions check interval close <= decision timestamp.",
+            "indicators": "The exact production strategy.py from main commit 210a5f8 is imported; no vectorized future signal generation.",
+            "stop_and_management": "Production structural SL with the live BTC minimum distance of 0.5%; initial risk R = abs(entry - initial SL). Existing SL is checked before any post-bar favourable excursion. Protection at +0.5R and M1 swing trailing from +0.7R are applied for the next bar only; confirmed swings require 2 left + 2 right closed candles.",
+            "target": "The live path does not submit a TP order; planned structural target is used as entry eligibility (MIN_RR >= 1.0), not as an exit. Therefore there is no artificial TP fill; existing SL is the operative exit.",
+            "same_bar_rule": "If a candle touches the active SL and also reaches a favourable excursion, SL is evaluated first. No intrabar future ordering is assumed.",
+            "fees": "Taker fee assumption is 0.08% per side unless MEXC_TAKER_FEE_RATE is supplied. The live adapter reads account-specific realTakerFee from authenticated MEXC metadata; this workflow has no private credentials, so gross and estimated net are reported separately.",
+            "slippage": "5 bps per side default, matching MEXC_SLIPPAGE_BUFFER_BPS default in mexc_futures_live.py; overrideable by environment variable. This is a conservative cost estimate, not observed historical slippage.",
+            "sizing": "Cost conversion uses the runner's illustrative 100 USDT price-risk budget per trade; not actual account sizing.",
+            "open_positions": "Any position still open at the end is marked to market and excluded from closed-trade winrate, Net R and Max DD.",
+        },
+        "cost_inputs": {
+            "taker_fee_rate_per_side": runner.TAKER_FEE_RATE,
+            "slippage_bps_per_side": runner.SLIPPAGE_BUFFER_BPS_PER_SIDE,
+            "risk_budget_usdt_assumption": runner.RISK_BUDGET_USDT,
+            "minimum_stop_distance_pct": MIN_STOP_PCT,
+        },
+        "download_manifest": manifest,
+        "summary": summary,
+        "diagnostics": {
+            "m1_processed": result["m1_processed"],
+            "htf_visibility_checks": result["htf_visibility_checks"],
+            "data_quality": result["data_quality"],
+            "rejections": result["rejections"],
+            "h1_counter_reaction_veto_event_count": len(
+                result["h1_counter_reaction_veto_events"]
+            ),
+            "h1_counter_reaction_veto_events": result["h1_counter_reaction_veto_events"],
+            "open_at_end": opened,
+            "non_trend_trade_count": len(non_trend),
+        },
+        "trades": closed,
+    }
+
+    report_path = os.path.join(OUT, "report.json")
+    trades_path = os.path.join(OUT, "trades.csv")
+    with open(report_path, "w") as f:
+        json.dump(report, f, indent=2)
+    if closed:
+        with open(trades_path, "w", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=list(closed[0]))
+            writer.writeheader()
+            writer.writerows(closed)
     else:
-        raise RuntimeError(f"MEXC request failed: {last}")
-    d=payload.get("data",{})
-    if not isinstance(d,dict) or not all(k in d for k in ("time","open","high","low","close")):
-        raise RuntimeError(f"Bad MEXC response {symbol} {interval}: {str(payload)[:300]}")
-    rows=[]
-    for i,t in enumerate(d["time"]):
-        rows.append({"time":int(t),"open":float(d["open"][i]),"high":float(d["high"][i]),"low":float(d["low"][i]),"close":float(d["close"][i]),"vol":float(d.get("vol",[0]*len(d["time"]))[i])})
-    return sorted({x["time"]:x for x in rows}.values(),key=lambda x:x["time"])
+        with open(trades_path, "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["symbol", "entry_time_utc", "exit_time_utc", "net_R_est"])
 
-def report(symbol, when, timeframe):
-    target=ts(when); decision=target+STEP[timeframe]
-    d1=fetch(symbol,"Day1",target-75*86400,decision)
-    h4=fetch(symbol,"Hour4",target-24*86400,decision)
-    h1=fetch(symbol,"Min60",target-6*86400,decision)
-    m15=fetch(symbol,"Min15",target-3*86400,decision)
-    d1c=s._closed_at(d1,86400,decision); h4c=s._closed_at(h4,14400,decision)
-    h1c=s._closed_at(h1,3600,decision); m15c=s._closed_at(m15,900,decision)
-    print("\\n"+"="*88)
-    print(f"CASE {symbol} {timeframe} {when} UTC | decision={datetime.fromtimestamp(decision,timezone.utc).isoformat()}")
-    candle_rows={"Min15":m15,"Min60":h1}
-    candle=next((x for x in candle_rows[timeframe] if x["time"]==target),None)
-    print("TARGET CANDLE:", {k:candle[k] for k in ("time","open","high","low","close")} if candle else "MISSING")
-    print(f"Closed history D1={len(d1c)} H4={len(h4c)} H1={len(h1c)} M15={len(m15c)}")
-    if len(m15c)<120:
-        print("RESULT: insufficient M15 lookback"); return
-    h4ctx=s._h4_context(h4c,rows_are_closed=True)
-    direction=h4ctx.get("bias")
-    print("H4 bias:",h4ctx)
-    if not direction:
-        print("H1 reaction: NOT EVALUATED (H4 neutral); M15 trigger: BLOCKED at H4 context"); return
-    # Evaluate the exact target H1 candle independently, only after its close.
-    if timeframe=="Min60":
-        h1_idx=next((i for i,x in enumerate(h1c) if x["time"]==target),None)
-        print("Target H1 included in closed H1:",h1_idx is not None)
-        if h1_idx is not None:
-            prefix=h1c[:h1_idx+1]
-            rx=s._h1_reaction(prefix,direction)
-            print("TARGET H1 REACTION:",rx)
-            print("TARGET H1 VETO:",s._h1_counter_reaction_veto(prefix,direction))
-            if rx:
-                lv=rx["level"]; tol=s._atr(prefix,14)[-1]*s.H1_REACTION_ATR_TOLERANCE
-                print(f"H1 zone touch: candle_range=[{candle['low']:.8f},{candle['high']:.8f}] level={lv:.8f} tolerance={tol:.8f}; close_side_ok={candle['close']>lv if direction=='LONG' else candle['close']<lv}")
-        else:
-            print("TARGET H1 REACTION: not closed/available at decision")
-    # Use exact live strategy chain as-of target decision.
-    trend=s._trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True)
-    print("STRATEGY _trend_signal:",trend)
-    if trend is None:
-        print("TREND ENTRY: NO")
-        # Show primary H1 veto and setup resolution separately.
-        veto=s._h1_counter_reaction_veto(h1c,direction)
-        setup=s._find_h1_setup_before(h1c,m15c[-1]["time"],direction,rows_are_closed=True)
-        print("H1 counter-reaction veto:",veto)
-        print("Selected closed H1 reaction:",setup)
-        if setup:
-            if setup.get("level_type")=="EMA9_18": al,ah=min(setup["ema9"],setup["ema18"]),max(setup["ema9"],setup["ema18"])
-            elif setup.get("level_type")=="EMA50": al=ah=setup["ema50"]
-            else: al=ah=setup.get("level")
-            h1close=setup["signal_time"]+3600
-            win=[c for c in m15c if h1close<=c["time"]+900<=h1close+4*900]
-            print(f"H1 anchor zone [{al:.8f},{ah:.8f}] from {datetime.fromtimestamp(setup['signal_time'],timezone.utc).isoformat()}; M15 window size={len(win)}")
-            e9,e18,_,_,av=s._ema_state(m15c)
-            for c in win:
-                i=next(i for i,x in enumerate(m15c) if x["time"]==c["time"])
-                tol=max(av[i]*.60,s._range(c)*.25)
-                zone=c["low"]<=ah+tol and c["high"]>=al-tol
-                ema=s._m15_fast_ema_confirms(c,direction,e9[i],e18[i])
-                cons=s._m15_trend_consolidation_block(m15c,i,direction)
-                state=s._m15_consolidation_state(m15c,i-1)
-                pa=s.price_action(c,m15c[:i],direction)
-                opp=s.price_action(c,m15c[:i],"SHORT" if direction=="LONG" else "LONG")
-                ext=abs(c["close"]-e18[i]); structure=s._m15_trend_structure_opposes(m15c[:i+1],direction)
-                d1v=s._d1_ema50_conflict(d1c,direction,c["close"],c["time"]+900,rows_are_closed=True)
-                print("M15 CANDIDATE",datetime.fromtimestamp(c["time"],timezone.utc).strftime("%H:%M"),
-                      f"O/H/L/C={c['open']:.8f}/{c['high']:.8f}/{c['low']:.8f}/{c['close']:.8f}",
-                      f"zone={zone} tol={tol:.8f}",f"EMA9={e9[i]:.8f} EMA18={e18[i]:.8f} EMA_confirm={ema}",
-                      f"compression_strict={state['strict']} consolidation_block={cons}",
-                      f"PA={pa['signals']} opposite_PA={opp['signals']}",
-                      f"structure_veto={structure}",f"D1_EMA50_veto={d1v}",
-                      f"distance_from_EMA18={ext:.8f} ({ext/av[i]:.3f} ATR)")
-        else:
-            print("M15 chain not reached: H1 reaction missing/invalidated or H1 veto.")
-        return
-    print("M15 trigger generated:",trend)
-    structure_veto=not s._variant_c_allows(trend,m15c)
-    d1_veto=s._d1_ema50_conflict(d1c,direction,trend["price"],trend["signal_time"],rows_are_closed=True)
-    print("M15 structure veto:",structure_veto,"D1 EMA50 veto:",d1_veto)
-    print("RESULT:", "ENTRY" if not structure_veto and not d1_veto else "BLOCKED AFTER TRIGGER")
+    print("FINAL SUMMARY", flush=True)
+    print(json.dumps({k: v for k, v in report.items() if k != "trades"}, indent=2), flush=True)
+    print(f"REPORT={report_path}", flush=True)
+    print(f"TRADES={trades_path}", flush=True)
 
-for sym,when,tf in [
- ("BTC_USDT","2026-11-25 00:00","Min60"),
- ("BTC_USDT","2026-11-25 00:30","Min15"),
- ("BTC_USDT","2026-12-03 05:00","Min60"),
- ("ETH_USDT","2026-12-03 05:30","Min15"),
-]:
-    try: report(sym,when,tf)
-    except Exception as e: print(f"ERROR {sym} {when} {tf}: {type(e).__name__}: {e}")
 
-# Detailed replay diagnostics include per-candidate filter decisions.
+if __name__ == "__main__":
+    main()
