@@ -18,7 +18,7 @@ from strategy import (
     build_entry,
     MIN_RR as STRATEGY_MIN_RR,
 )
-from m15_polling import claim_m15_close, last_claimed_m15_close, m15_poll_interval_seconds
+from m15_polling import claim_m15_close_after_success, last_claimed_m15_close, m15_poll_interval_seconds
 
 try:
     from mexc_futures_live import MexcFuturesLive
@@ -2054,6 +2054,8 @@ def manage_open_positions(symbol, m1, m15, live_executor=None):
 def _live_refresh_impl(trigger_symbol=None, trigger_source=None, candle_close_ts=None):
     errors = []
     claimed_trigger = False
+    trigger_analysis_failed = False
+    trigger_analysis_completed = False
 
     for symbol in SYMBOLS:
         try:
@@ -2134,14 +2136,19 @@ def _live_refresh_impl(trigger_symbol=None, trigger_source=None, candle_close_ts
                 )
             elif signal_triggered:
                 with db_conn() as cursor_conn:
-                    claimed_trigger = claim_m15_close(
-                        cursor_conn, symbol, int(candle_close_ts),
-                        source=trigger_source or "UNKNOWN", triggered_at=now_ts(),
+                    last_claimed = last_claimed_m15_close(cursor_conn, symbol)
+                if int(candle_close_ts) <= last_claimed:
+                    signal_triggered = False
+                    print(
+                        f"M15_CANDLE_CLOSED status=DUPLICATE symbol={symbol} "
+                        f"source={trigger_source} candle_close_ts={int(candle_close_ts)}",
+                        flush=True,
                     )
-                if claimed_trigger:
+                else:
+                    trigger_analysis_completed = True
                     delay_ms = max(0, int((time.time() - int(candle_close_ts)) * 1000))
                     print(
-                        f"M15_CANDLE_CLOSED symbol={symbol} source={trigger_source} "
+                        f"M15_CANDLE_CLOSED status=PROCESSING symbol={symbol} source={trigger_source} "
                         f"candle_close_ts={int(candle_close_ts)} delay_ms={delay_ms}",
                         flush=True,
                     )
@@ -2149,13 +2156,6 @@ def _live_refresh_impl(trigger_symbol=None, trigger_source=None, candle_close_ts
                         f"LIVE_ANALYSIS symbol={symbol} event=START "
                         f"source={trigger_source} candle_close_ts={int(candle_close_ts)} "
                         f"m15_last={m15[-1].get('time')} price={m15[-1].get('close')}",
-                        flush=True,
-                    )
-                else:
-                    signal_triggered = False
-                    print(
-                        f"M15_CANDLE_CLOSED status=DUPLICATE symbol={symbol} "
-                        f"source={trigger_source} candle_close_ts={int(candle_close_ts)}",
                         flush=True,
                     )
 
@@ -2314,6 +2314,8 @@ def _live_refresh_impl(trigger_symbol=None, trigger_source=None, candle_close_ts
                                         flush=True,
                                     )
                                 except Exception as live_exc:
+                                    if signal_triggered:
+                                        trigger_analysis_failed = True
                                     print(
                                         "MEXC_LIVE ENTRY_HOOK_ERROR "
                                         f"error={type(live_exc).__name__} "
@@ -2338,7 +2340,31 @@ def _live_refresh_impl(trigger_symbol=None, trigger_source=None, candle_close_ts
                 )
 
         except Exception as e:
+            if symbol == trigger_symbol and trigger_analysis_completed:
+                trigger_analysis_failed = True
             errors.append(f"{symbol}: {repr(e)}")
+
+    # Commit the M15 cursor only after the triggered symbol's full analysis
+    # path returned without an exception. Failed analysis stays retryable.
+    if trigger_analysis_completed and not trigger_analysis_failed:
+        with db_conn() as cursor_conn:
+            claimed_trigger = claim_m15_close_after_success(
+                cursor_conn, trigger_symbol, int(candle_close_ts),
+                source=trigger_source or "UNKNOWN", triggered_at=now_ts(),
+                analysis_succeeded=True,
+            )
+        print(
+            f"M15_CANDLE_CLOSED status={'CLAIMED' if claimed_trigger else 'DUPLICATE'} "
+            f"symbol={trigger_symbol} source={trigger_source} "
+            f"candle_close_ts={int(candle_close_ts)}",
+            flush=True,
+        )
+    elif trigger_analysis_failed:
+        print(
+            f"M15_CANDLE_CLOSED status=RETRY_PENDING symbol={trigger_symbol} "
+            f"source={trigger_source} candle_close_ts={int(candle_close_ts)}",
+            flush=True,
+        )
 
     # Use MEXC's authoritative account equity: it includes position margin
     # and unrealized PNL, so margin is not subtracted from the displayed total.
