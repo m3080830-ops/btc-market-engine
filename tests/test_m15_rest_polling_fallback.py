@@ -3,6 +3,7 @@ import unittest
 
 from m15_polling import (
     claim_m15_close,
+    claim_m15_close_after_success,
     last_claimed_m15_close,
     m15_poll_interval_seconds,
 )
@@ -24,6 +25,21 @@ class M15RestPollingFallbackTests(unittest.TestCase):
                 source="REST_POLL", triggered_at=1_797_939_907,
             )
         )
+        self.assertEqual(last_claimed_m15_close(self.conn, "BTC_USDT"), 1_797_939_900)
+
+
+    def test_failed_analysis_does_not_advance_cursor_and_can_retry(self):
+        self.assertFalse(claim_m15_close_after_success(
+            self.conn, "BTC_USDT", 1_797_939_900,
+            source="REST_POLL", triggered_at=1_797_939_907,
+            analysis_succeeded=False,
+        ))
+        self.assertEqual(last_claimed_m15_close(self.conn, "BTC_USDT"), 0)
+        self.assertTrue(claim_m15_close_after_success(
+            self.conn, "BTC_USDT", 1_797_939_900,
+            source="REST_POLL", triggered_at=1_797_939_915,
+            analysis_succeeded=True,
+        ))
         self.assertEqual(last_claimed_m15_close(self.conn, "BTC_USDT"), 1_797_939_900)
 
     def test_same_candle_is_not_claimed_twice_across_sources(self):
