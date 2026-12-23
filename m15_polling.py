@@ -3,6 +3,25 @@
 M15_INTERVAL_SECONDS = 900
 
 
+def last_claimed_m15_close(conn, symbol):
+    """Return the persisted UTC close boundary already processed for a symbol."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS m15_signal_cursor (
+            symbol TEXT PRIMARY KEY,
+            candle_close_ts INTEGER NOT NULL,
+            source TEXT NOT NULL,
+            triggered_at INTEGER NOT NULL
+        )
+        """
+    )
+    row = conn.execute(
+        "SELECT candle_close_ts FROM m15_signal_cursor WHERE symbol=?",
+        (str(symbol),),
+    ).fetchone()
+    return int(row[0]) if row else 0
+
+
 def claim_m15_close(conn, symbol, candle_close_ts, *, source, triggered_at):
     """Persistently claim a strictly newer UTC M15 close for one symbol.
 
