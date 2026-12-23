@@ -49,7 +49,7 @@ def main() -> None:
     # to this read-only public-market-data workflow.
     runner.TAKER_FEE_RATE = float(os.getenv("MEXC_TAKER_FEE_RATE") or "0.0008")
     runner.SLIPPAGE_BUFFER_BPS_PER_SIDE = float(
-        os.getenv("MEXC_SLIPPAGE_BUFFER_BPS", "5")
+        os.getenv("MEXC_SLIPPAGE_BUFFER_BPS") or "5"
     )
 
     data = {}
