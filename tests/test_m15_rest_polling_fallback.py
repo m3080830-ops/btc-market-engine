@@ -1,7 +1,11 @@
 import sqlite3
 import unittest
 
-from m15_polling import claim_m15_close, m15_poll_interval_seconds
+from m15_polling import (
+    claim_m15_close,
+    last_claimed_m15_close,
+    m15_poll_interval_seconds,
+)
 
 
 class M15RestPollingFallbackTests(unittest.TestCase):
@@ -20,6 +24,7 @@ class M15RestPollingFallbackTests(unittest.TestCase):
                 source="REST_POLL", triggered_at=1_797_939_907,
             )
         )
+        self.assertEqual(last_claimed_m15_close(self.conn, "BTC_USDT"), 1_797_939_900)
 
     def test_same_candle_is_not_claimed_twice_across_sources(self):
         self.assertTrue(
