@@ -47,7 +47,7 @@ def main() -> None:
     # These are the replay's estimates. The live adapter's account-specific
     # realTakerFee comes from authenticated MEXC metadata and is not exposed
     # to this read-only public-market-data workflow.
-    runner.TAKER_FEE_RATE = float(os.getenv("MEXC_TAKER_FEE_RATE", "0.0008"))
+    runner.TAKER_FEE_RATE = float(os.getenv("MEXC_TAKER_FEE_RATE") or "0.0008")
     runner.SLIPPAGE_BUFFER_BPS_PER_SIDE = float(
         os.getenv("MEXC_SLIPPAGE_BUFFER_BPS", "5")
     )
