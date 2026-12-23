@@ -62,3 +62,15 @@ def m15_poll_interval_seconds(now_utc_ts, *, fast_interval=8, slow_interval=25, 
     if phase <= fast_window or phase >= M15_INTERVAL_SECONDS - fast_window:
         return int(fast_interval)
     return int(slow_interval)
+
+
+def claim_m15_close_after_success(
+    conn, symbol, candle_close_ts, *, source, triggered_at, analysis_succeeded
+):
+    """Advance the durable cursor only after the candle analysis completed."""
+    if not analysis_succeeded:
+        return False
+    return claim_m15_close(
+        conn, symbol, candle_close_ts,
+        source=source, triggered_at=triggered_at,
+    )
