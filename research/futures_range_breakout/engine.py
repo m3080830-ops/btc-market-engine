@@ -21,7 +21,7 @@ def valid_range(w):
     return lo,hi
 
 def run_variant(df,lookback,adaptive=False):
-    piv=confirmed_pivots(df,3,3); trades=[]; rejected={'invalid_range':0,'overlap':0}; i=240 if adaptive else lookback; active_until=-1
+    piv=confirmed_pivots(df,3,3); trades=[]; rejected={'invalid_range':0,'overlap':0}; i=60 if adaptive else lookback; active_until=-1
     while i<len(df)-1:
         chosen=None
         for lb in ([240,120,60] if adaptive else [lookback]):
