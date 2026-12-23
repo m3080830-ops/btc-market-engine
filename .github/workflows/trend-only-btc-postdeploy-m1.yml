@@ -1,0 +1,51 @@
+name: BTC TREND-only post-deployment strict M1 replay
+
+on:
+  push:
+    branches:
+      - backtest/trend-only-btc-m1-20261216-23
+    paths:
+      - ".github/workflows/trend-only-btc-postdeploy-m1.yml"
+      - "tools/trend_only_btc_postdeploy_m1.py"
+      - "tools/full_week_m1_production_backtest.py"
+      - "strategy.py"
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: backtest/trend-only-btc-m1-20261216-23
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Record immutable code version
+        run: |
+          echo "BACKTEST_BRANCH=$(git branch --show-current)"
+          echo "BACKTEST_HEAD=$(git rev-parse HEAD)"
+          echo "STRATEGY_BLOB=$(git rev-parse HEAD:strategy.py)"
+          echo "RUNNER_BLOB=$(git rev-parse HEAD:tools/full_week_m1_production_backtest.py)"
+      - name: Compile replay sources
+        run: |
+          python -m py_compile strategy.py tools/full_week_m1_production_backtest.py tools/trend_only_btc_postdeploy_m1.py
+      - name: Download MEXC candles and run chronological strict M1 replay
+        env:
+          MEXC_TAKER_FEE_RATE: ${{ vars.MEXC_TAKER_FEE_RATE }}
+          MEXC_SLIPPAGE_BUFFER_BPS: ${{ vars.MEXC_SLIPPAGE_BUFFER_BPS }}
+        run: |
+          python tools/trend_only_btc_postdeploy_m1.py | tee trend-only-btc-m1-console.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trend-only-btc-m1-postdeploy-20261216-23
+          path: |
+            backtest-output/trend-only-btc-m1-20261216-23/
+            trend-only-btc-m1-console.txt
+          if-no-files-found: warn
+          retention-days: 90
