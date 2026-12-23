@@ -37,7 +37,7 @@ jobs:
           python-version: "3.12"
 
       - name: Check Python syntax
-        run: python -m compileall -q main.py strategy.py mexc_futures_live.py
+        run: python -m compileall -q main.py strategy.py mexc_futures_live.py m15_polling.py
 
       - name: Smoke-test imports (no orders)
         run: |
@@ -45,6 +45,7 @@ jobs:
           import main
           import strategy
           import mexc_futures_live
+          import m15_polling
           assert callable(strategy.find_latest_setup)
           assert callable(strategy.find_historical_setups)
           assert callable(strategy.choose_structural_sl)
@@ -52,6 +53,7 @@ jobs:
           assert callable(strategy.build_entry)
           assert callable(mexc_futures_live.MexcFuturesLive)
           assert main.SYMBOLS == ["BTC_USDT", "ETH_USDT"]
+          assert callable(m15_polling.claim_m15_close)
           print("PASS: engine imports; BTC and ETH are enabled in the strategy universe")
           print("PASS: adapter imports without network access or order submission")
           PY
