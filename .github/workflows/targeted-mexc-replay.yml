@@ -23,7 +23,7 @@ jobs:
           python-version: "3.12"
       - name: Download the exact candle artifact from the completed MEXC replay
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh run download 51679325642 \
             --repo m3080830-ops/btc-market-engine \
