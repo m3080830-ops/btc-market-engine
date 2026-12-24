@@ -4,8 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - "tools/targeted_mexc_replay.py"
-      - "strategy.py"
+      - "tools/m1_window_replay.py"
       - ".github/workflows/targeted-mexc-replay.yml"
 
 permissions:
@@ -14,17 +13,20 @@ permissions:
 jobs:
   replay:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run read-only MEXC replay
-        run: python tools/targeted_mexc_replay.py | tee targeted-replay.txt
-      - name: Upload replay report
+      - name: Download MEXC candles and run chronological BTC/ETH M1 replay
+        run: python tools/m1_window_replay.py 2>&1 | tee m1-window-replay.txt
+      - name: Upload raw candles and replay results
         uses: actions/upload-artifact@v4
         with:
-          name: targeted-mexc-replay
-          path: targeted-replay.txt
+          name: btc-eth-m1-window-replay-20261223-24
+          path: |
+            backtest-output/m1-window-20261223-24/
+            m1-window-replay.txt
           if-no-files-found: error
+          retention-days: 90
