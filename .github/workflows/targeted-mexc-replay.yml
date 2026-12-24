@@ -5,10 +5,12 @@ on:
   push:
     paths:
       - "tools/m1_window_replay.py"
+      - "tools/m1_window_diagnostics.py"
       - ".github/workflows/targeted-mexc-replay.yml"
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   replay:
@@ -19,14 +21,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Download MEXC candles and run chronological BTC/ETH M1 replay
-        run: python tools/m1_window_replay.py 2>&1 | tee m1-window-replay.txt
-      - name: Upload raw candles and replay results
+      - name: Download the exact candle artifact from the completed MEXC replay
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          gh run download 51679325642 \
+            --repo m3080830-ops/btc-market-engine \
+            --name btc-eth-m1-window-replay-20261223-24 \
+            -D backtest-input
+      - name: Diagnose why no TREND setup was generated
+        run: python tools/m1_window_diagnostics.py 2>&1 | tee no-setup-diagnostics.txt
+      - name: Upload no-setup filter diagnostics
         uses: actions/upload-artifact@v4
         with:
-          name: btc-eth-m1-window-replay-20261223-24
+          name: btc-eth-m1-no-setup-diagnostics-20261223-24
           path: |
-            backtest-output/m1-window-20261223-24/
-            m1-window-replay.txt
+            backtest-output/m1-window-20261223-24/no_setup_diagnostics.json
+            no-setup-diagnostics.txt
           if-no-files-found: error
           retention-days: 90
