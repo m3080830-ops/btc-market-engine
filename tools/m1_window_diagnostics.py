@@ -26,11 +26,16 @@ def iso(ts):
 
 def locate_dir():
     matches = glob.glob(
-        os.path.join(ROOT, "backtest-input", "**", "BTC_USDT_Min1.csv"),
+        os.path.join(ROOT, "backtest-output", "**", "BTC_USDT_Min1.csv"),
         recursive=True,
     )
     if not matches:
-        raise RuntimeError("Downloaded replay artifact candles not found")
+        matches = glob.glob(
+            os.path.join(ROOT, "backtest-input", "**", "BTC_USDT_Min1.csv"),
+            recursive=True,
+        )
+    if not matches:
+        raise RuntimeError("MEXC replay candle CSVs not found")
     return os.path.dirname(matches[0])
 
 
