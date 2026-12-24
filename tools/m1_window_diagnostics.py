@@ -8,6 +8,7 @@ import json
 import os
 import sys
 from collections import Counter
+from datetime import datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -17,6 +18,10 @@ START = 1798020000
 END = 1798149600
 SYMBOLS = ("BTC_USDT", "ETH_USDT")
 STEPS = {"Min15": 900, "Min60": 3600, "Hour4": 14400, "Day1": 86400}
+
+
+def iso(ts):
+    return datetime.fromtimestamp(int(ts), timezone.utc).isoformat()
 
 
 def locate_dir():
@@ -182,7 +187,7 @@ def diagnose(symbol, folder):
         if not strategy._variant_c_allows(signal, m15c):
             top["variant_c_m15_structure_veto"] += 1
             examples.setdefault("variant_c_m15_structure_veto", []).append({
-                "decision_utc": strategy._timestamp_to_iso(t),
+                "decision_utc": iso(t),
                 "direction": direction,
                 "model": signal.get("model"),
             })
