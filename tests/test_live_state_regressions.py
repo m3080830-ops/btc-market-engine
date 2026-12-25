@@ -32,7 +32,7 @@ class LiveStateRegressionTests(unittest.TestCase):
             self.candle(240, high=109.0, low=105.0, close=108.0),
         ]
         short_rows = [
-            self.candle(60, high=101.0, low=92.0, close=94.0),
+            self.candle(60, high=101.0, low=88.0, close=90.0),
             self.candle(120, high=96.0, low=91.0, close=92.0),
             self.candle(180, high=95.0, low=91.0, close=92.0),
             self.candle(240, high=95.0, low=91.0, close=92.0),
