@@ -52,3 +52,5 @@ jobs:
           path: backtest-output/btc-trend-loose-ab/
           if-no-files-found: error
           retention-days: 90
+
+# Re-run after the V2 confirmed-compression-exit correction.
