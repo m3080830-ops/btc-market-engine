@@ -1990,6 +1990,15 @@ def manage_open_positions(symbol, m1, m15, live_executor=None):
             confirmed_trail_time = row["trail_time"]
             confirmed_trail_price = row["trail_price"]
             if stop_changed and current_sl != confirmed_sl:
+                # Enforce monotonicity against the last exchange-confirmed SL.
+                if direction == "LONG" and current_sl < confirmed_sl:
+                    raise AssertionError(
+                        f"LIVE LONG SL loosened: {confirmed_sl} -> {current_sl}"
+                    )
+                if direction == "SHORT" and current_sl > confirmed_sl:
+                    raise AssertionError(
+                        f"LIVE SHORT SL loosened: {confirmed_sl} -> {current_sl}"
+                    )
                 # A candidate is not a trail event until the exchange confirms it.
                 # live_refresh() serializes manager calls; the executor additionally
                 # serializes stop updates per instance to prevent POST races.
