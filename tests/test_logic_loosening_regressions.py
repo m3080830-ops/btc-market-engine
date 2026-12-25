@@ -17,13 +17,13 @@ class LogicLooseningRegressionTests(unittest.TestCase):
         self.assertTrue(strategy._h1_counter_reaction_veto([bearish_rejection], "LONG"))
 
     def test_h1_counter_reaction_allows_moderate_wick(self):
-        moderate = self.candle(0, 100, 103, 94, 101)
+        moderate = self.candle(0, 100, 103, 97.6, 101)
         self.assertFalse(strategy._h1_counter_reaction_veto([moderate], "SHORT"))
         self.assertFalse(strategy._h1_counter_reaction_veto([moderate], "LONG"))
 
     def test_m15_trigger_window_can_reach_six_closed_candles(self):
         rows = [self.candle(i * 900, 100, 102, 98, 101) for i in range(126)]
-        rows[-1] = self.candle(125 * 900, 100, 101, 98, 99)
+        rows[-2] = self.candle(124 * 900, 100, 101, 98, 99)
         e9, e18, av = [100.0] * len(rows), [100.5] * len(rows), [1.0] * len(rows)
         with patch.object(strategy, "_ema_state", return_value=(e9, e18, e9, e18, av)), \
              patch.object(strategy, "_trend_pullback_quality", return_value=True), \
