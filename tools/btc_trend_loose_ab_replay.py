@@ -251,7 +251,8 @@ def install_diagnostics(module, variant: str):
         would_veto = original_h1_veto(*args, **kwargs)
         if context["active"] and would_veto:
             counts["h1_counter_veto_would_trigger"] += 1
-            stage["h1_veto"] = True
+            if variant != "V1_NO_VETO":
+                stage["h1_veto"] = True
         if variant == "V1_NO_VETO":
             return False
         return would_veto
@@ -262,7 +263,8 @@ def install_diagnostics(module, variant: str):
         allowed = original_variant_c(signal, rows)
         if context["active"] and not allowed:
             counts["variant_c_would_veto"] += 1
-            stage["variant_c_veto"] = True
+            if variant != "V1_NO_VETO":
+                stage["variant_c_veto"] = True
         return True if variant == "V1_NO_VETO" else allowed
     module._variant_c_allows = variant_c
 
@@ -557,7 +559,8 @@ def main():
                 "short_share_pct": metric["short_share_pct"],
                 "net_R_over_max_DD": (
                     round(metric["net_R"] / metric["max_drawdown_net_R"], 5)
-                    if metric["max_drawdown_net_R"] > 0 else None
+                    if metric["max_drawdown_net_R"] > 0
+                    else ("N/A (zero Max DD)" if metric["net_R"] > 0 else None)
                 ),
             })
     summary_path = os.path.join(OUT, "summary.csv")
@@ -567,27 +570,76 @@ def main():
         writer.writerows(rows)
 
     verdict = {}
+    long_periods = ("nov_2w", "dec_2w", "dec_1w")
     for variant in VARIANTS:
-        period_scores = []
-        for period_name in ("nov_2w", "dec_2w", "dec_1w"):
+        period_metrics = {}
+        total_net = 0.0
+        all_zero_dd_positive = True
+        for period_name in long_periods:
             metric = all_results[period_name][variant]["metrics"]
-            if metric["max_drawdown_net_R"] > 0:
-                period_scores.append(metric["net_R"] / metric["max_drawdown_net_R"])
+            net_r = float(metric["net_R"])
+            max_dd = float(metric["max_drawdown_net_R"])
+            total_net += net_r
+            if max_dd > 0:
+                all_zero_dd_positive = False
+                ratio = round(net_r / max_dd, 5)
+                ratio_status = "DEFINED"
+            else:
+                ratio = None
+                ratio_status = "UNDEFINED_ZERO_MAX_DD"
+                if net_r <= 0:
+                    all_zero_dd_positive = False
+            period_metrics[period_name] = {
+                "net_R": round(net_r, 5),
+                "max_DD_R": round(max_dd, 5),
+                "net_R_over_max_DD": ratio,
+                "ratio_status": ratio_status,
+            }
         verdict[variant] = {
-            "mean_net_R_over_max_DD_two_week_periods": (
-                round(sum(period_scores) / len(period_scores), 5) if period_scores else None
-            ),
-            "two_week_period_scores": [round(x, 5) for x in period_scores],
+            "two_week_net_R_total": round(total_net, 5),
+            "two_week_period_metrics": period_metrics,
+            "all_long_windows_positive_with_zero_observed_closed_trade_DD": all_zero_dd_positive,
             "dec_1d_net_R": all_results["dec_1d"][variant]["metrics"]["net_R"],
             "dec_1d_max_DD_R": all_results["dec_1d"][variant]["metrics"]["max_drawdown_net_R"],
+            "dec_1d_entries": all_results["dec_1d"][variant]["metrics"]["entries"],
             "dec_1d_is_secondary_evidence_only": True,
         }
-    valid = [
-        (name, data["mean_net_R_over_max_DD_two_week_periods"])
-        for name, data in verdict.items()
-        if data["mean_net_R_over_max_DD_two_week_periods"] is not None
+
+    zero_dd_leaders = [
+        name for name, details in verdict.items()
+        if details["all_long_windows_positive_with_zero_observed_closed_trade_DD"]
     ]
-    winner = max(valid, key=lambda item: item[1])[0] if valid else None
+    net_r_tiebreaker = (
+        max(zero_dd_leaders, key=lambda name: verdict[name]["two_week_net_R_total"])
+        if zero_dd_leaders else None
+    )
+    out_verdict = {
+        "risk_adjusted_winner_by_Net_R_over_Max_DD": (
+            zero_dd_leaders[0] if len(zero_dd_leaders) == 1 else None
+        ),
+        "risk_adjusted_tie_due_to_zero_observed_Max_DD": zero_dd_leaders if len(zero_dd_leaders) > 1 else [],
+        "net_R_tiebreaker_within_that_tie": net_r_tiebreaker,
+        "net_R_tiebreaker_advantage_over_other_zero_DD_leader_R": (
+            round(
+                verdict[net_r_tiebreaker]["two_week_net_R_total"] -
+                min(verdict[name]["two_week_net_R_total"] for name in zero_dd_leaders),
+                5,
+            ) if len(zero_dd_leaders) > 1 else None
+        ),
+        "variant_scores": verdict,
+        "method_note": (
+            "Net R / Max DD is undefined where realized closed-trade Max DD is zero. "
+            "Those variants are treated as tied on this ratio; aggregate Net R is shown "
+            "only as a transparent tiebreaker, not as proof of superior risk-adjusted performance. "
+            "Max DD is calculated on the chronological closed-trade net-R equity curve; "
+            "it is not intratrade mark-to-market drawdown."
+        ),
+        "dec_1d_interpretation": (
+            "23-24 Dec archive window is 36 hours, not one calendar day. "
+            "All variants produced zero entries, so it does not discriminate between them "
+            "and must not drive the ranking."
+        ),
+    }
     out = {
         "status": "COMPLETED",
         "repository": "m3080830-ops/btc-market-engine",
@@ -631,10 +683,8 @@ def main():
         },
         "summary_csv": "summary.csv",
         "verdict": {
-            "ranking_basis": "Mean Net R / Max DD over the three longer windows (14d Nov, 7d Dec, 7d Dec)",
-            "winner_by_two_week_periods": winner,
-            "variant_scores": verdict,
-            "dec_1d_interpretation": "The 36-hour 23-24 Dec replay is a short secondary stress check, not an equal-weight period; a different winner on this window alone does not override the longer-window ranking.",
+            "ranking_basis": "Net R / Max DD over the three longer windows (14d Nov, 7d Dec, 7d Dec); zero-Max-DD cases are not divided by zero",
+            **out_verdict,
         },
         "trade_journal_rows": len(all_trades),
     }
