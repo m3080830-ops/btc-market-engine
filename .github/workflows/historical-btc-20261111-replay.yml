@@ -2,7 +2,7 @@ name: Historical BTC snapshot 2026-11-11 replay
 on:
   push:
     branches:
-      - exp/btc-20261111-replay
+      - __hold_until_candle_fix_complete__
     paths:
       - "tools/historical_20261111_replay.py"
       - "strategy.py"
