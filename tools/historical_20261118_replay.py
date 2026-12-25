@@ -355,7 +355,7 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float = 0.
             rejected["invalid_direction"] += 1
             continue
 
-        # Historical BTC had no later-added 0.5% hard SL floor.
+        # Nov 18 BTC snapshot requires at least 0.4% initial entry-to-SL distance.
         # Its structural SL is calculated directly from the Nov-11 strategy.
         initial_sl = strategy.choose_structural_sl_from_closed(m15c, setup)
         if initial_sl is None:
@@ -365,7 +365,7 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float = 0.
         initial_sl = float(initial_sl)
         # Nov 18 production snapshot applies a 0.4% minimum BTC entry-to-SL distance.
         if abs(entry_price - initial_sl) < entry_price * 0.004:
-            counters["rejected_minimum_stop_distance"] += 1
+            rejected["minimum_stop_distance_0_4pct"] += 1
             continue
         if direction == "LONG" and initial_sl >= entry_price:
             rejected["sl_wrong_side"] += 1
@@ -375,8 +375,7 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float = 0.
             continue
 
         setup_model = str(setup.get("model", "UNKNOWN")).upper()
-        # On the historical snapshot BTC did not have the 0.5% floor added
-        # in December. Keep the structural stop unchanged.
+        # Nov 18 snapshot's 0.4% BTC minimum stop distance was checked above.
         min_sl_pct = 0.0
         plan = strategy.planned_trade_from_closed(
             m15c, setup, entry_price, initial_sl
@@ -593,8 +592,8 @@ def main():
         START, END = start, end
         PERIOD_SECONDS = end - start
 
-        print(f"REPLAY START historical_20261111 {period_name} BTC_USDT", flush=True)
-        result = process_symbol("BTC_USDT", data, "HISTORICAL_20261111", 0.0, 0.0)
+        print(f"REPLAY START historical_20261118 {period_name} BTC_USDT", flush=True)
+        result = process_symbol("BTC_USDT", data, "HISTORICAL_20261118", 0.0, 0.0)
         metrics = summarize(result["closed_trades"])
         closed = result["closed_trades"]
         open_position = result["open_at_end"]
