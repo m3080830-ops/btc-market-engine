@@ -23,23 +23,19 @@ class EntryFilterRelaxationTests(unittest.TestCase):
             "reason": "neutral_or_micro_swing",
         }
 
-    def test_strict_profile_rejects_neutral_h1_but_relaxed_profile_allows_it(self):
-        state = {
-            "ok": False,
-            "h1": self.neutral_h1_state,
-            "m15": self.neutral_m15_state,
-        }
-        with patch.object(strategy, "_trend_swing_structure_allows", return_value=state):
-            self.assertFalse(
-                strategy._trend_existing_structure_allows(
-                    self.signal, [], [], filter_profile="strict"
-                )
-            )
-            self.assertTrue(
-                strategy._trend_existing_structure_allows(
-                    self.signal, [], [], filter_profile="relaxed"
-                )
-            )
+    def test_relaxed_swing_profile_allows_neutral_h1_without_opposing_structure(self):
+        with patch.object(
+            strategy, "_swing_structure_state",
+            side_effect=[self.neutral_h1_state, self.neutral_m15_state],
+        ):
+            strict = strategy._trend_swing_structure_allows([], [], "LONG", filter_profile="strict")
+        with patch.object(
+            strategy, "_swing_structure_state",
+            side_effect=[self.neutral_h1_state, self.neutral_m15_state],
+        ):
+            relaxed = strategy._trend_swing_structure_allows([], [], "LONG", filter_profile="relaxed")
+        self.assertFalse(strict["ok"])
+        self.assertTrue(relaxed["ok"])
 
     def test_relaxed_profile_still_rejects_confirmed_opposing_h1_or_m15(self):
         for h1, m15 in (
