@@ -2,9 +2,10 @@ name: Historical BTC snapshot 2026-11-11 replay
 on:
   push:
     branches:
-      - __hold_until_candle_fix_complete__
+      - exp/btc-20261111-replay
     paths:
       - "tools/historical_20261111_replay.py"
+      - "tools/test_closed_candle_semantics.py"
       - "strategy.py"
       - ".github/workflows/historical-btc-20261111-replay.yml"
 permissions:
@@ -43,6 +44,10 @@ jobs:
           done
           echo "HISTORICAL_ARCHIVES_READY"
           wc -l backtest-input/*/BTC_USDT_Min1.csv
+      - name: Compile strategy and replay code
+        run: python -m compileall -q strategy.py tools/historical_20261111_replay.py tools/test_closed_candle_semantics.py
+      - name: Verify live and replay closed-candle semantics
+        run: python tools/test_closed_candle_semantics.py
       - name: Replay the exact 2026-11-11 strategy snapshot on all four BTC periods
         run: python tools/historical_20261111_replay.py
       - name: Upload historical snapshot reports and trade journals
