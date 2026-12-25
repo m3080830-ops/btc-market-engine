@@ -364,6 +364,7 @@ class MexcFuturesLive:
         if self.symbol not in SUPPORTED_SYMBOLS:
             raise MexcLiveError("Unsupported MEXC Futures symbol")
         self.db_file = db_file
+        self._stop_update_lock = threading.Lock()
         self.access_key = os.getenv("MEXC_ACCESS_KEY", "").strip()
         self.secret_key = os.getenv("MEXC_SECRET_KEY", "").strip()
         self.enabled = (
@@ -1674,6 +1675,11 @@ class MexcFuturesLive:
             return None
 
     def update_stop(self, setup_time, direction, new_sl):
+        """Serialize stop-plan changes for this symbol/SQLite ledger."""
+        with self._stop_update_lock:
+            return self._update_stop_locked(setup_time, direction, new_sl)
+
+    def _update_stop_locked(self, setup_time, direction, new_sl):
         """Apply a tighter strategy SL only after validating and confirming it on MEXC."""
         if not self.enabled:
             return False
