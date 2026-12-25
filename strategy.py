@@ -587,7 +587,7 @@ def _trend_signal_closed(h4_closed_rows, h1_closed_rows, m15_closed_rows, d1_clo
     # Do not enter directly into a nearby D1 EMA50 reaction unless the daily
     # close has confirmed a break through that level in the trade direction.
     if _d1_ema50_conflict_closed(
-        d1_rows, direction, trigger["price"], trigger["signal_time"]
+        d1_closed_rows, direction, trigger["price"], trigger["signal_time"]
     ):
         return None
 
