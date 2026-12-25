@@ -5,6 +5,7 @@ on:
       - exp/btc-20261111-replay
     paths:
       - "tools/historical_20261111_replay.py"
+      - "strategy.py"
       - ".github/workflows/historical-btc-20261111-replay.yml"
 permissions:
   contents: read
