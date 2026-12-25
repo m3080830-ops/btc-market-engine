@@ -1,0 +1,32 @@
+name: M1 TREND filter comparison
+
+on:
+  push:
+    paths:
+      - "tools/m1_filter_comparison.py"
+      - ".github/workflows/m1-filter-comparison.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch identical MEXC history and compare isolated filter variants
+        run: python tools/m1_filter_comparison.py 2>&1 | tee m1-filter-comparison.txt
+      - name: Upload comparison report and trades
+        uses: actions/upload-artifact@v4
+        with:
+          name: btc-eth-m1-filter-comparison-20261223-24
+          path: |
+            backtest-output/m1-filter-comparison-20261223-24/
+            m1-filter-comparison.txt
+          if-no-files-found: error
+          retention-days: 90
