@@ -648,21 +648,24 @@ def main():
             "period": period_name,
             "label": period["label"],
             "entries": len(closed) + (1 if open_position else 0),
-            "closed_positions": len(closed),
+            "closed_positions": metrics["trades_closed"],
             "open_at_end": 1 if open_position else 0,
-            "win_rate_pct": metrics.get("win_rate_pct"),
-            "gross_R": metrics.get("gross_R"),
-            "net_R": metrics.get("net_R"),
-            "expectancy_net_R_per_trade": metrics.get("expectancy_net_R_per_trade"),
-            "max_drawdown_net_R": metrics.get("max_drawdown_net_R"),
-            "profit_factor_net": metrics.get("profit_factor_net"),
+            "win_rate_net_pct": metrics["win_rate_net_pct"],
+            "gross_R": metrics["gross_R"],
+            "taker_fees_R_est": metrics["taker_fees_R_est"],
+            "slippage_R_est": metrics["slippage_R_est"],
+            "total_costs_R_est": metrics["total_costs_R_est"],
+            "net_R_est": metrics["net_R_est"],
+            "average_net_R_per_trade": metrics["average_net_R_per_trade"],
+            "max_drawdown_net_R": metrics["max_drawdown_net_R"],
+            "profit_factor_gross": metrics["profit_factor_gross"],
             "long_closed": sum(x["direction"] == "LONG" for x in closed),
             "short_closed": sum(x["direction"] == "SHORT" for x in closed),
         })
         print(
             f"REPLAY DONE {period_name}: entries={summary_rows[-1]['entries']} "
-            f"closed={len(closed)} net_R={metrics.get('net_R')} "
-            f"max_DD={metrics.get('max_drawdown_net_R')}",
+            f"closed={len(closed)} net_R_est={metrics['net_R_est']} "
+            f"max_DD_net_R={metrics['max_drawdown_net_R']}",
             flush=True,
         )
 
