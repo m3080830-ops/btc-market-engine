@@ -1,0 +1,40 @@
+name: Dec 7-14 TREND filter comparison
+
+on:
+  push:
+    paths:
+      - "tools/m1_filter_comparison_dec7_14.py"
+      - ".github/workflows/dec7-14-filter-comparison.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download exact archived MEXC candles from prior replay
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/m3080830-ops/btc-market-engine/actions/artifacts/16731162068/zip > /tmp/dec7-14-candles.zip
+          unzip -oq /tmp/dec7-14-candles.zip -d .
+          test -s backtest-output/BTC_USDT_Min1.csv
+          test -s backtest-output/ETH_USDT_Min1.csv
+      - name: Run seven isolated filter variants on identical archived candles
+        run: python tools/m1_filter_comparison_dec7_14.py 2>&1 | tee dec7-14-filter-comparison.txt
+      - name: Upload comparison report and trades
+        uses: actions/upload-artifact@v4
+        with:
+          name: btc-eth-dec7-14-filter-comparison
+          path: |
+            backtest-output/m1-filter-comparison-20261207-14/
+            dec7-14-filter-comparison.txt
+          if-no-files-found: error
+          retention-days: 90
