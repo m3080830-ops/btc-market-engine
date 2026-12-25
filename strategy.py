@@ -375,7 +375,7 @@ def _h1_range_reaction(h1_rows):
     return _h1_range_reaction_closed(_closed(h1_rows))
 
 def _m15_trigger_closed(
-    m15_rows,
+    m15_closed_rows,
     direction,
     after_time,
     anchor_low=None,
@@ -457,7 +457,7 @@ def _m15_trigger(m15_rows, direction, after_time, anchor_low=None, anchor_high=N
         anchor_low=anchor_low, anchor_high=anchor_high, max_bars=max_bars
     )
 
-def _find_h1_setup_before_closed(h1_rows, m15_signal_time, direction):
+def _find_h1_setup_before_closed(h1_closed_rows, m15_signal_time, direction):
     # Look at the latest closed H1 candle before the M15 trigger and a
     # small window before it. This prevents a missed H1 reaction when the
     # M15 trigger arrives later in the hour.
@@ -514,7 +514,7 @@ def _find_h1_setup_before_closed(h1_rows, m15_signal_time, direction):
 def _find_h1_setup_before(h1_rows, m15_signal_time, direction):
     return _find_h1_setup_before_closed(_closed(h1_rows), m15_signal_time, direction)
 
-def _d1_ema50_conflict_closed(d1_rows, direction, price, signal_time):
+def _d1_ema50_conflict_closed(d1_closed_rows, direction, price, signal_time):
     """
     Protect trend entries around D1 EMA50.
     Require a completed daily candle to confirm a break through EMA50 before
