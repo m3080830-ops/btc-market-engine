@@ -1,0 +1,53 @@
+name: BTC Trend loose A/B replay
+on:
+  push:
+    branches:
+      - exp/btc-trend-loose-ab
+    paths:
+      - "tools/btc_trend_loose_ab_replay.py"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout isolated experiment branch
+        uses: actions/checkout@v4
+        with:
+          ref: exp/btc-trend-loose-ab
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download four archived MEXC datasets
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/archive/nov /tmp/archive/dec7 /tmp/archive/dec16 /tmp/archive/dec23
+          mkdir -p backtest-input/nov_2w backtest-input/dec_2w backtest-input/dec_1w backtest-input/dec_1d
+          gh run download 45625257468 --repo m3080830-ops/btc-market-engine --name h1-m15-sync-backtest-45625257468 -D /tmp/archive/nov
+          gh run download 49246064987 --repo m3080830-ops/btc-market-engine --name full-week-production-m1-replay -D /tmp/archive/dec7
+          gh run download 51276044373 --repo m3080830-ops/btc-market-engine --name trend-only-btc-m1-postdeploy-20261216-23 -D /tmp/archive/dec16
+          gh run download 51699970330 --repo m3080830-ops/btc-market-engine --name btc-eth-m1-filter-comparison-20261223-24 -D /tmp/archive/dec23
+          for tf in Min1 Min15 Min60 Hour4 Day1; do
+            cp "/tmp/archive/nov/BTC_\${tf}.csv" "backtest-input/nov_2w/BTC_USDT_\${tf}.csv"
+            cp "/tmp/archive/dec7/backtest-output/BTC_USDT_\${tf}.csv" "backtest-input/dec_2w/BTC_USDT_\${tf}.csv"
+            cp "/tmp/archive/dec16/backtest-output/trend-only-btc-m1-20261216-23/BTC_USDT_\${tf}.csv" "backtest-input/dec_1w/BTC_USDT_\${tf}.csv"
+            cp "/tmp/archive/dec23/backtest-output/m1-filter-comparison-20261223-24/BTC_USDT_\${tf}.csv" "backtest-input/dec_1d/BTC_USDT_\${tf}.csv"
+          done
+          echo "ARCHIVE_INPUTS_READY"
+          wc -l backtest-input/*/BTC_USDT_Min1.csv
+      - name: Run BASE, V1_NO_VETO and V2_SOFT_REGIME on all four BTC periods
+        run: python tools/btc_trend_loose_ab_replay.py
+      - name: Upload full funnel, metrics and trade journals
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: btc-trend-loose-ab-results
+          path: backtest-output/btc-trend-loose-ab/
+          if-no-files-found: error
+          retention-days: 90
