@@ -5,6 +5,7 @@ on:
       - exp/btc-trend-loose-ab
     paths:
       - "tools/btc_trend_loose_ab_replay.py"
+      - ".github/workflows/btc-trend-loose-ab.yml"
 permissions:
   contents: read
   actions: read
@@ -24,7 +25,7 @@ jobs:
           python-version: "3.12"
       - name: Download four archived MEXC datasets
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p /tmp/archive/nov /tmp/archive/dec7 /tmp/archive/dec16 /tmp/archive/dec23
@@ -34,10 +35,10 @@ jobs:
           gh run download 51276044373 --repo m3080830-ops/btc-market-engine --name trend-only-btc-m1-postdeploy-20261216-23 -D /tmp/archive/dec16
           gh run download 51699970330 --repo m3080830-ops/btc-market-engine --name btc-eth-m1-filter-comparison-20261223-24 -D /tmp/archive/dec23
           for tf in Min1 Min15 Min60 Hour4 Day1; do
-            cp "/tmp/archive/nov/BTC_\${tf}.csv" "backtest-input/nov_2w/BTC_USDT_\${tf}.csv"
-            cp "/tmp/archive/dec7/backtest-output/BTC_USDT_\${tf}.csv" "backtest-input/dec_2w/BTC_USDT_\${tf}.csv"
-            cp "/tmp/archive/dec16/backtest-output/trend-only-btc-m1-20261216-23/BTC_USDT_\${tf}.csv" "backtest-input/dec_1w/BTC_USDT_\${tf}.csv"
-            cp "/tmp/archive/dec23/backtest-output/m1-filter-comparison-20261223-24/BTC_USDT_\${tf}.csv" "backtest-input/dec_1d/BTC_USDT_\${tf}.csv"
+            cp "/tmp/archive/nov/BTC_${tf}.csv" "backtest-input/nov_2w/BTC_USDT_${tf}.csv"
+            cp "/tmp/archive/dec7/backtest-output/BTC_USDT_${tf}.csv" "backtest-input/dec_2w/BTC_USDT_${tf}.csv"
+            cp "/tmp/archive/dec16/backtest-output/trend-only-btc-m1-20261216-23/BTC_USDT_${tf}.csv" "backtest-input/dec_1w/BTC_USDT_${tf}.csv"
+            cp "/tmp/archive/dec23/backtest-output/m1-filter-comparison-20261223-24/BTC_USDT_${tf}.csv" "backtest-input/dec_1d/BTC_USDT_${tf}.csv"
           done
           echo "ARCHIVE_INPUTS_READY"
           wc -l backtest-input/*/BTC_USDT_Min1.csv
