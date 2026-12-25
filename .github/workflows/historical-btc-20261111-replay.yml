@@ -52,3 +52,5 @@ jobs:
           path: backtest-output/nov11-snapshot/
           if-no-files-found: error
           retention-days: 90
+
+# Re-run with explicit M15 signal-time diagnostics.
