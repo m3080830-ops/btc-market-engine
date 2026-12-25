@@ -1152,16 +1152,6 @@ def _trend_continuation_signal(h1_rows, m15_rows, direction, d1_rows=None, rows_
 # Experimental diagnostics for applying the same relaxed structure gate to
 # legacy TREND entries. All counts are per distinct signal and shared across
 # BTC/ETH and LONG/SHORT.
-TREND_EXISTING_FILTER_DIAGNOSTICS = {
-    "candidate_signals": 0, "passed_h1_filter": 0, "passed_m15_filter": 0,
-    "passed_both_filters": 0, "rejected_h1_filter": 0,
-    "rejected_m15_filter": 0, "rejected_swing_filter": 0,
-    "rejection_reasons": {},
-    "passed_m15_aligned": 0,
-    "passed_m15_neutral": 0,
-    "passed_h1_aligned": 0,
-    "passed_h1_neutral": 0,
-}
 
 
 def _trend_existing_structure_allows(signal, h1_rows, m15_rows):
