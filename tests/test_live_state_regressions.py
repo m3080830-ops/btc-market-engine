@@ -26,9 +26,9 @@ class LiveStateRegressionTests(unittest.TestCase):
         entry = {"time": 60, "price": 100.0}
         m15 = []
         long_rows = [
-            self.candle(60, high=108.0, low=99.0, close=106.0),
-            self.candle(120, high=109.0, low=104.0, close=108.0),
-            self.candle(180, high=109.0, low=105.0, close=108.0),
+            self.candle(60, high=112.0, low=99.0, close=110.0),
+            self.candle(120, high=112.0, low=104.0, close=110.0),
+            self.candle(180, high=112.0, low=105.0, close=110.0),
             self.candle(240, high=109.0, low=105.0, close=108.0),
         ]
         short_rows = [
