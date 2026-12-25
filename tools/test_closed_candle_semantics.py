@@ -34,6 +34,15 @@ class ClosedCandleSemanticsTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result["signal_time"], signal_candle["time"])
 
+        # Live-compatible wrapper receives one unfinished tail row and must
+        # retain the immediately preceding, fully closed signal candle.
+        live_result = strategy._m15_trigger(
+            [signal_candle, candle(11 * 3600 + 900)],
+            "LONG", 10 * 3600, max_bars=4,
+        )
+        self.assertIsNotNone(live_result)
+        self.assertEqual(live_result["signal_time"], signal_candle["time"])
+
     def test_existing_four_bar_timer_boundary_is_unchanged(self):
         # The existing timer accepts the fourth M15 close after H1 confirms,
         # and expires at the fifth. This test preserves, rather than adds,
@@ -57,7 +66,7 @@ class ClosedCandleSemanticsTests(unittest.TestCase):
         self.assertIsNone(evaluate(expired))
 
     def test_h1_finder_uses_latest_already_closed_reaction_candle(self):
-        h1_rows = [candle(i * 3600) for i in range(60)]
+        h1_rows = [candle(i * 3600) for i in range(61)]
         latest_time = h1_rows[-1]["time"]
 
         def reaction(prefix, direction):
