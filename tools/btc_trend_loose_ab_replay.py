@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Independent BTC-only M1 replay comparing BASE, V1_NO_VETO and V2_SOFT_REGIME.
 
-Production strategy and live-execution files are imported read-only. Each
+Production strategy and live-execution files are imported read-only. Dataset downloads are supplied by the isolated branch workflow. Each
 variant receives a private in-memory copy of strategy.py; no source patch is
 written back to the repository. All decisions use the existing chronological
 M1 replay implementation and its closed-HTF-candle visibility assertions.
