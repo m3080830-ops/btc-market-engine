@@ -913,7 +913,7 @@ def _d1_ema50_conflict(d1_rows, direction, price, signal_time, rows_are_closed=F
     return False
 
 
-def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None, rows_are_closed=False, diagnostics=None):
+def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None, rows_are_closed=False, diagnostics=None, filter_profile="strict"):
     h4 = _h4_context(h4_rows, rows_are_closed=rows_are_closed)
     if h4["bias"] is None:
         return None
@@ -939,7 +939,7 @@ def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None, rows_are_closed=Fals
         return None
     h1_setup = _find_h1_setup_before(h1_rows, r15[-1]["time"], direction, rows_are_closed=rows_are_closed)
     if not h1_setup:
-        return _trend_continuation_signal(h1_closed, r15, direction, d1_rows, rows_are_closed=rows_are_closed, diagnostics=diagnostics)
+        return _trend_continuation_signal(h1_closed, r15, direction, d1_rows, rows_are_closed=rows_are_closed, diagnostics=diagnostics, filter_profile=filter_profile)
     if h1_setup.get("level_type") == "EMA9_18":
         anchor_low, anchor_high = min(h1_setup["ema9"], h1_setup["ema18"]), max(h1_setup["ema9"], h1_setup["ema18"])
     elif h1_setup.get("level_type") == "EMA50":
@@ -1320,7 +1320,7 @@ def find_latest_setup(h4_rows, h1_rows, m15_rows, d1_rows=None, as_of_ts=None, d
     m15c = _closed_at(m15_rows, 900, as_of_ts)
     d1c = _closed_at(d1_rows or [], 86400, as_of_ts)
     if len(m15c) < 120: return None
-    trend = (_trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True) if diagnostics is None else _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True, diagnostics=diagnostics))
+    trend = (_trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True, filter_profile=filter_profile) if diagnostics is None else _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True, diagnostics=diagnostics, filter_profile=filter_profile))
     if trend and str(trend.get("model", "")).upper().startswith("TREND"):
         if str(filter_profile).lower() != "relaxed" and not _variant_c_allows(trend,m15c, diagnostics=diagnostics):
             return None
