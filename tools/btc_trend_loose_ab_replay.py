@@ -177,36 +177,93 @@ def loosen_pullback_quality(module):
 
 
 def soften_regime_and_compression_exits(module):
-    original = module._lower_timeframe_regime_state
+    original_h4 = module._h4_context
+    original_lower = module._lower_timeframe_regime_state
+    active_h4 = {"bias": None}
+
+    def tracked_h4(*args, **kwargs):
+        result = original_h4(*args, **kwargs)
+        active_h4["bias"] = result.get("bias")
+        return result
+
+    module._h4_context = tracked_h4
+
+    def aligned_direction(rows, timeframe):
+        if not rows:
+            return None
+        e9, e18, e50, e100, atr = module._ema_state(rows)
+        i = len(rows) - 1
+        if i < 4 or atr[i] <= 0:
+            return None
+        if timeframe == "H1":
+            long_ok = (
+                e9[i] > e18[i] > e50[i]
+                and rows[i]["close"] > e50[i]
+                and e18[i] > e18[max(0, i - 3)]
+                and module._trend_structure(rows, "LONG", lookback=8)
+            )
+            short_ok = (
+                e9[i] < e18[i] < e50[i]
+                and rows[i]["close"] < e50[i]
+                and e18[i] < e18[max(0, i - 3)]
+                and module._trend_structure(rows, "SHORT", lookback=8)
+            )
+        else:
+            long_ok = (
+                e9[i] > e18[i]
+                and rows[i]["close"] > e18[i]
+                and e18[i] > e18[max(0, i - 4)]
+            )
+            short_ok = (
+                e9[i] < e18[i]
+                and rows[i]["close"] < e18[i]
+                and e18[i] < e18[max(0, i - 4)]
+            )
+        return "LONG" if long_ok else "SHORT" if short_ok else None
 
     def relaxed(h1_rows, m15_rows):
-        state = original(h1_rows, m15_rows)
-        # Keep broad H1 rotation / unstable-regime protection. Only allow a
-        # strict M15 compression exit after the same closed-candle breakout /
-        # retest confirmation used by the strategy itself.
-        if state.get("range_like") and state.get("m15_compression"):
-            direction = state.get("direction")
+        state = original_lower(h1_rows, m15_rows)
+        bias = active_h4["bias"]
+        h1_direction = aligned_direction(h1_rows, "H1")
+        m15_direction = aligned_direction(m15_rows, "M15")
+
+        # A SOFT H4 bias may pass when H1 and M15 independently agree with
+        # that bias, even if the composite lower-timeframe label is RANGE due
+        # solely to M15 compression. All inputs are closed prefixes supplied
+        # by _trend_signal; no future candles are read.
+        directions_aligned = (
+            bias in ("LONG", "SHORT")
+            and h1_direction == bias
+            and m15_direction == bias
+        )
+        if directions_aligned:
+            state["direction"] = bias
+
+        # Preserve broad H1 rotation / unstable-regime protection. Clear only
+        # the M15-compression component, and only after the existing explicit
+        # closed-candle breakout/retest confirmation has passed.
+        if (
+            state.get("range_like")
+            and state.get("m15_compression")
+            and directions_aligned
+        ):
             index = len(m15_rows) - 1
-            if direction in ("LONG", "SHORT") and index >= 9:
+            if index >= 9:
                 prior = module._m15_consolidation_state(m15_rows, index - 1)
                 current = module._m15_consolidation_state(m15_rows, index)
                 compression_state = prior if prior.get("strict") else current
                 if (
                     (prior.get("strict") or current.get("strict"))
                     and module._m15_range_to_trend_confirmed(
-                        m15_rows, index, direction, compression_state
+                        m15_rows, index, bias, compression_state
                     )
                 ):
                     state["range_like"] = False
                     state["state"] = "TREND"
-        # For SOFT H4, agreement of closed H1 and M15 direction is enough;
-        # do not require the stricter composite "TREND" regime label.
-        if (
-            not state.get("range_like")
-            and state.get("direction") in ("LONG", "SHORT")
-            and state.get("h1_aligned")
-            and state.get("m15_aligned")
-        ):
+
+        # For SOFT H4, direction agreement is the gate; it need not have
+        # received the composite TREND state from the unmodified classifier.
+        if directions_aligned and not state.get("range_like"):
             state["state"] = "TREND"
         return state
 
