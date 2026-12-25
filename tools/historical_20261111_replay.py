@@ -25,6 +25,8 @@ from datetime import datetime, timezone, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import strategy
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 START = int(datetime.fromisoformat("2026-11-10T00:00:00+00:00").timestamp())
 END = int(datetime.fromisoformat("2026-11-24T00:00:00+00:00").timestamp())
 PERIOD_SECONDS = END - START
