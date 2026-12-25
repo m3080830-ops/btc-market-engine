@@ -280,6 +280,7 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float = 0.
     rejected = Counter()
     h1_veto_events = []
     seen_signal_times = set()
+    stale_signal_examples = []
     position = None
     decisions = 0
     m1_processed = 0
@@ -369,6 +370,14 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float = 0.
         seen_signal_times.add(signal_time)
         if signal_time + 900 != t:
             rejected["stale_or_non_boundary_signal"] += 1
+            if len(stale_signal_examples) < 20:
+                stale_signal_examples.append({
+                    "decision_time_utc": iso(t),
+                    "signal_time_utc": iso(signal_time),
+                    "signal_to_entry_boundary_seconds": signal_time + 900 - t,
+                    "model": setup.get("model"),
+                    "h1_signal_time_utc": iso(setup.get("h1_signal_time")) if setup.get("h1_signal_time") else None,
+                })
             continue
 
         direction = str(setup.get("direction", "")).upper()
@@ -469,6 +478,7 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float = 0.
         "open_at_end": open_at_end,
         "rejections": dict(rejected),
         "h1_counter_reaction_veto_events": [],
+        "stale_signal_examples": stale_signal_examples,
         "data_quality": {
             "expected_m1": expected,
             "actual_m1": len(test_rows),
@@ -649,6 +659,7 @@ def main():
                 "data_quality": result["data_quality"],
                 "rejections": result["rejections"],
                 "open_at_end": open_position,
+                "stale_signal_examples": result["stale_signal_examples"],
             },
             "trades": closed,
         }
