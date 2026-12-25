@@ -602,7 +602,13 @@ def main():
             "status": "COMPLETED",
             "snapshot_date": "2026-11-18",
             "strategy_commit": "040b82d6da51fbe0395aef5fa85349473f70150f",
-            "strategy_file_sha": "436e716864fac5415885b902d036ca4524152d9f",
+            "strategy_replay_adjustments": [
+                "H1 reaction becomes actionable only after its H1 candle has fully closed.",
+                "M15 trigger timer starts at that H1 close and evaluates only the latest closed M15 candle.",
+                "No synthetic candles; explicit closed-candle APIs prevent double filtering.",
+                "BTC minimum initial stop distance 0.4% from the Nov 18 snapshot is applied."
+            ],
+            "strategy_file_sha": "0f5963a7643aa217044c254042f871fa018b9e9d",
             "main_file_sha": "1e88a28f238645ead8abe13c203e981349d8d282",
             "instrument": "BTC_USDT only",
             "period": {
@@ -681,7 +687,7 @@ def main():
         "status": "COMPLETED",
         "snapshot_date": "2026-11-18",
         "strategy_commit": "040b82d6da51fbe0395aef5fa85349473f70150f",
-        "strategy_file_sha": "436e716864fac5415885b902d036ca4524152d9f",
+        "strategy_file_sha": "0f5963a7643aa217044c254042f871fa018b9e9d",
         "main_file_sha": "1e88a28f238645ead8abe13c203e981349d8d282",
         "instrument": "BTC_USDT only",
         "periods": reports,
