@@ -512,150 +512,202 @@ def summarize(trades):
     }
 
 
+PERIODS = {
+    "nov_2w": {
+        "start": "2026-11-10T00:00:00+00:00",
+        "end": "2026-11-24T00:00:00+00:00",
+        "folder": "backtest-input/nov_2w",
+        "label": "10-24 Nov 2026",
+        "archive_m1_rows": 44376,
+    },
+    "dec_2w": {
+        "start": "2026-12-07T07:45:00+00:00",
+        "end": "2026-12-14T07:45:00+00:00",
+        "folder": "backtest-input/dec_2w",
+        "label": "7-14 Dec 2026",
+        "archive_m1_rows": 41760,
+    },
+    "dec_1w": {
+        "start": "2026-12-16T08:16:00+00:00",
+        "end": "2026-12-23T07:00:00+00:00",
+        "folder": "backtest-input/dec_1w",
+        "label": "16-23 Dec 2026",
+        "archive_m1_rows": 41684,
+    },
+    "dec_1d": {
+        "start": "2026-12-23T10:00:00+00:00",
+        "end": "2026-12-24T22:00:00+00:00",
+        "folder": "backtest-input/dec_1d",
+        "label": "23-24 Dec 2026 (36h archive window)",
+        "archive_m1_rows": 33840,
+    },
+}
+
+def read_archived_csv(path):
+    with open(path, newline="", encoding="utf-8") as handle:
+        rows = []
+        for raw in csv.DictReader(handle):
+            row = {"time": int(float(raw["time"]))}
+            for key in ("open", "high", "low", "close"):
+                row[key] = float(raw[key])
+            row["vol"] = float(raw.get("vol", raw.get("volume", 0)) or 0)
+            rows.append(row)
+    times = [row["time"] for row in rows]
+    if times != sorted(times) or len(times) != len(set(times)):
+        raise RuntimeError(f"Unsorted/duplicate timestamps: {path}")
+    if not rows:
+        raise RuntimeError(f"Empty archive: {path}")
+    return rows
+
+def load_archived_period(period):
+    folder = os.path.join(ROOT, period["folder"])
+    data, manifest = {}, {}
+    for interval in ("Min1", "Min15", "Min60", "Hour4", "Day1"):
+        path = os.path.join(folder, f"BTC_USDT_{interval}.csv")
+        rows = read_archived_csv(path)
+        data[interval] = rows
+        manifest[interval] = {
+            "rows": len(rows),
+            "first_open_utc": iso(rows[0]["time"]),
+            "last_open_utc": iso(rows[-1]["time"]),
+        }
+    start = int(datetime.fromisoformat(period["start"]).timestamp())
+    end = int(datetime.fromisoformat(period["end"]).timestamp())
+    expected = (end - start) // 60
+    test_rows = [r for r in data["Min1"] if start <= r["time"] < end]
+    times = [r["time"] for r in test_rows]
+    if len(test_rows) != expected or times != list(range(start, end, 60)):
+        raise RuntimeError(
+            f"{period['label']}: M1 continuity failure expected={expected} actual={len(test_rows)}"
+        )
+    if manifest["Min1"]["rows"] != period["archive_m1_rows"]:
+        raise RuntimeError(
+            f"{period['label']}: archive M1 rows {manifest['Min1']['rows']} "
+            f"!= expected {period['archive_m1_rows']}"
+        )
+    manifest["test_window"] = {
+        "start_utc_inclusive": period["start"],
+        "end_utc_exclusive": period["end"],
+        "expected_m1": expected,
+        "actual_m1": len(test_rows),
+        "continuity": "PASS",
+        "archive_m1_rows": manifest["Min1"]["rows"],
+    }
+    return data, manifest
+
 def main():
-    os.makedirs("backtest-output", exist_ok=True)
-    data = {}
-    download_manifest = {}
-    for symbol in SYMBOLS:
-        data[symbol] = {}
-        for interval, days in WARMUP_DAYS.items():
-            start = START - days * 86400
-            # End-exclusive period; fetch through the final required candle open.
-            end = END - 1
-            rows, pages = fetch(symbol, interval, start, end)
-            data[symbol][interval] = rows
-            download_manifest[f"{symbol}_{interval}"] = {
-                "candles_downloaded": len(rows),
-                "api_batches": pages,
-                "warmup_days_requested": days,
-                "first_open_utc": iso(rows[0]["time"]),
-                "last_open_utc": iso(rows[-1]["time"]),
-            }
-            with open(f"backtest-output/{symbol}_{interval}.csv", "w", newline="") as file:
-                writer = csv.DictWriter(file, fieldnames=["time", "open", "high", "low", "close", "vol"])
-                writer.writeheader()
-                for row in rows:
-                    writer.writerow(row)
-            print(f"DOWNLOADED {symbol} {interval}: {len(rows)} candles in {pages} batches", flush=True)
+    os.makedirs("backtest-output/nov11-snapshot", exist_ok=True)
+    output_dir = "backtest-output/nov11-snapshot"
+    reports, manifests, summary_rows = {}, {}, []
+    for period_name, period in PERIODS.items():
+        print(f"DATA LOAD {period_name}", flush=True)
+        data, manifest = load_archived_period(period)
+        manifests[period_name] = manifest
+        start = int(datetime.fromisoformat(period["start"]).timestamp())
+        end = int(datetime.fromisoformat(period["end"]).timestamp())
+        global START, END, PERIOD_SECONDS
+        START, END = start, end
+        PERIOD_SECONDS = end - start
 
-    variants = {
-        "variant_1_uniform_0_8pct": {"trend": 0.008, "range": 0.008},
-        "variant_2_trend_0_5_range_0_8pct": {"trend": 0.005, "range": 0.008},
-    }
-    comparison = {
-        "status": "COMPLETED",
-        "period_start_utc": iso(START),
-        "period_end_utc_exclusive": iso(END),
-        "strategy_commit": "303ae268263d4ecf7135a5b3bf40304138b99c7e",
-        "variants": {},
-    }
-
-    for variant, thresholds in variants.items():
-        results = {}
-        all_trades = []
-        for symbol in SYMBOLS:
-            print(f"REPLAY START {variant} {symbol}", flush=True)
-            result = process_symbol(
-                symbol, data[symbol], variant,
-                thresholds["trend"], thresholds["range"]
-            )
-            results[symbol] = result
-            all_trades.extend(result["closed_trades"])
-            print(
-                f"REPLAY DONE {variant} {symbol}: M1={result['m1_processed']} "
-                f"closed_trades={len(result['closed_trades'])} "
-                f"open_at_end={bool(result['open_at_end'])}",
-                flush=True,
-            )
-
-        combined = summarize(all_trades)
-        per_symbol = {symbol: summarize(results[symbol]["closed_trades"]) for symbol in SYMBOLS}
+        print(f"REPLAY START historical_20261111 {period_name} BTC_USDT", flush=True)
+        result = process_symbol("BTC_USDT", data, "HISTORICAL_20261111", 0.0, 0.0)
+        metrics = summarize(result["closed_trades"])
+        closed = result["closed_trades"]
+        open_position = result["open_at_end"]
         report = {
-        "status": "COMPLETED",
-        "strategy_commit": "303ae268263d4ecf7135a5b3bf40304138b99c7e",
-        "strategy_file_sha": "bf0495bcaff4f5d20ba40002fa5fdf799fa5d083",
-        "period": {
-            "start_cet": "2026-12-07T08:45:00+01:00",
-            "end_cet_exclusive": "2026-12-14T08:45:00+01:00",
-            "start_utc": iso(START),
-            "end_utc_exclusive": iso(END),
-            "m1_expected_per_symbol": PERIOD_SECONDS // 60,
-        },
-        "methodology": {
-            "chronology": "M1 bar-by-bar in ascending time. Decision at each M1 open boundary t, after prior M1 bar has closed. Entry at current M1 open only.",
-            "lookahead_control": "At each t, M15/H1/H4/D1 rows are filtered by candle_open < t AND candle_open + interval_seconds <= t. Assertions run at every M1 step. No higher-timeframe candle with close > t is passed to strategy functions.",
-            "signal": "Production strategy.find_latest_setup() called at every M15 close boundary using exact strategy.py imported from this commit. Signal accepted only when signal_time + 900 == t.",
-            "sl": f"Production strategy.choose_structural_sl() structural stop, then widened only when needed: TREND minimum {thresholds['trend']:.3%}; RANGE/other minimum {thresholds['range']:.3%}. Recomputed planned_trade RR after widening.",
-            "target": "Production planned_trade() structural target and >=1R are used only as entry eligibility. Current live path sends stop-loss protection; no TP order is submitted, so no artificial TP exit is simulated.",
-            "position_management": "main.py protection at +0.5R locks -0.5R; M1 confirmed swing trailing starts at +0.7R, 2 left/2 right. Pivots are precomputed but exposed only after their right-side confirmation candle closes before current t. Updates become active on the next M1 candle. Existing stop is tested before any same-bar favourable excursion; if stop and favourable target region occur in the same candle, stop wins. A bar occupied by a position cannot also host a replacement entry even if its stop is hit intrabar.",
-            "fills": "Stop touched intrabar fills at stop; gap-through stop fills at worse candle open. Entry at next M1 open after signal close.",
-            "costs": "Taker fee 0.08% each side. Slippage estimate uses adapter SLIPPAGE_BUFFER_BPS=5 bps each side; this is a model assumption, not measured historical execution slippage. Costs in USDT use an illustrative $100 pure-price-risk budget per trade. Actual account sizing/balance and fee tier were not provided.",
-            "maker_reference": "0.06% each side shown only as comparison; not applied because modeled market entry/stop exits are taker.",
-            "open_positions": "Positions still open at period end are marked to market and excluded from closed-trade metrics.",
-            "limitations": "OHLC M1 cannot establish intrabar tick order; conservative stop-first rule used. This is a candle simulation, not exchange fills or proof of actual live PnL.",
-        },
-        "download_manifest": download_manifest,
-        "results_by_symbol": per_symbol,
-        "combined": combined,
-        "diagnostics": {
-            symbol: {
-                "m1_processed": results[symbol]["m1_processed"],
-                "htf_visibility_checks": results[symbol]["htf_visibility_checks"],
-                "data_quality": results[symbol]["data_quality"],
-                "rejections": results[symbol]["rejections"],
-                "h1_counter_reaction_veto_event_count": len(results[symbol]["h1_counter_reaction_veto_events"]),
-                "h1_counter_reaction_veto_events": results[symbol]["h1_counter_reaction_veto_events"],
-                "open_at_end": results[symbol]["open_at_end"],
-            }
-            for symbol in SYMBOLS
-        },
-        "trades": all_trades,
-        "variant": variant,
-        "minimum_sl_pct": thresholds,
-    }
-
-        # Persist an independent report and complete trade journal per variant.
-        report_path = f"backtest-output/{variant}_report.json"
-        trades_path = f"backtest-output/{variant}_trades.csv"
-        with open(report_path, "w") as file:
-            json.dump(report, file, indent=2)
-        fields = list(all_trades[0].keys()) if all_trades else [
+            "status": "COMPLETED",
+            "snapshot_date": "2026-11-11",
+            "strategy_commit": "e8c6768ea94da79d27fa1e7595dafde59e25c9c0",
+            "strategy_file_sha": "436e716864fac5415885b902d036ca4524152d9f",
+            "main_file_sha": "1e88a28f238645ead8abe13c203e981349d8d282",
+            "instrument": "BTC_USDT only",
+            "period": {
+                "label": period["label"],
+                "start_utc_inclusive": period["start"],
+                "end_utc_exclusive": period["end"],
+                "m1_expected": manifest["test_window"]["expected_m1"],
+            },
+            "data_manifest": manifest,
+            "strategy_logic": {
+                "find_latest_setup": "Exact historical strategy.py: TREND first, then RANGE fallback when no TREND signal; Variant C filter active.",
+                "timeframes": "H4 context, H1 setup/reaction, M15 trigger; D1 EMA50 conflict filter.",
+                "entry": "Signal on completed M15 close; entry at next M1 open at the same M15 boundary.",
+                "sl": "Historical choose_structural_sl() only; no December 0.5% BTC hard floor.",
+                "minimum_rr": "Historical MIN_RR=1.0; planned structural target is eligibility only, no TP order.",
+                "management": "Historical main.py: at +0.5R protect -0.5R; confirmed M1 swing trailing from +0.7R; 2-left/2-right; SL only tightens.",
+                "closed_candles": "Each decision sees only H4/H1/M15/D1 candles whose interval close <= decision timestamp; historical _closed() convention is preserved with synthetic sentinels.",
+                "execution_replay": "M1 chronological replay; entry at M1 open; stop evaluated before same-bar trailing update; gap-through stop uses worse M1 open; no replacement entry on a bar occupied by a position.",
+                "costs": "Taker 0.08% each side and modeled slippage 5 bps each side, matching the prior four-period comparison assumptions.",
+                "important_difference": "No December 2026 0.5% BTC minimum stop-distance rule is applied; BTC stop is the historical structural stop.",
+            },
+            "metrics": metrics,
+            "diagnostics": {
+                "m1_processed": result["m1_processed"],
+                "htf_visibility_checks": result["htf_visibility_checks"],
+                "data_quality": result["data_quality"],
+                "rejections": result["rejections"],
+                "open_at_end": open_position,
+            },
+            "trades": closed,
+        }
+        reports[period_name] = report
+        with open(os.path.join(output_dir, f"{period_name}_report.json"), "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2)
+        trade_path = os.path.join(output_dir, f"{period_name}_trades.csv")
+        fields = list(closed[0].keys()) if closed else [
             "symbol", "variant", "setup_model", "direction", "signal_time_utc",
             "entry_time_utc", "exit_time_utc", "entry", "initial_sl", "exit",
-            "exit_reason", "gross_R", "taker_fees_usdt_est", "taker_fees_R_est",
-            "slippage_usdt_est", "slippage_R_est", "total_costs_usdt_est",
-            "total_costs_R_est", "net_R_est",
+            "exit_reason", "gross_R", "taker_fees_R_est", "slippage_R_est", "net_R_est"
         ]
-        with open(trades_path, "w", newline="") as file:
-            writer = csv.DictWriter(file, fieldnames=fields)
+        with open(trade_path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=fields)
             writer.writeheader()
-            writer.writerows(all_trades)
+            writer.writerows(closed)
+        summary_rows.append({
+            "period": period_name,
+            "label": period["label"],
+            "entries": len(closed) + (1 if open_position else 0),
+            "closed_positions": len(closed),
+            "open_at_end": 1 if open_position else 0,
+            "win_rate_pct": metrics.get("win_rate_pct"),
+            "gross_R": metrics.get("gross_R"),
+            "net_R": metrics.get("net_R"),
+            "expectancy_net_R_per_trade": metrics.get("expectancy_net_R_per_trade"),
+            "max_drawdown_net_R": metrics.get("max_drawdown_net_R"),
+            "profit_factor_net": metrics.get("profit_factor_net"),
+            "long_closed": sum(x["direction"] == "LONG" for x in closed),
+            "short_closed": sum(x["direction"] == "SHORT" for x in closed),
+        })
+        print(
+            f"REPLAY DONE {period_name}: entries={summary_rows[-1]['entries']} "
+            f"closed={len(closed)} net_R={metrics.get('net_R')} "
+            f"max_DD={metrics.get('max_drawdown_net_R')}",
+            flush=True,
+        )
 
-        # Break out TREND and RANGE so the SL policy can be evaluated by setup class.
-        by_class = {}
-        for setup_class in ("TREND", "RANGE", "OTHER"):
-            subset = [trade for trade in all_trades if (
-                trade["setup_model"].startswith(setup_class)
-                if setup_class != "OTHER"
-                else not trade["setup_model"].startswith(("TREND", "RANGE"))
-            )]
-            by_class[setup_class] = summarize(subset)
-
-        comparison["variants"][variant] = {
-            "thresholds": thresholds,
-            "BTC_USDT": per_symbol["BTC_USDT"],
-            "ETH_USDT": per_symbol["ETH_USDT"],
-            "COMBINED": combined,
-            "by_setup_class": by_class,
-            "diagnostics": report["diagnostics"],
-            "report_file": report_path,
-            "trades_file": trades_path,
-        }
-        print("FINAL SUMMARY " + variant)
-        print(json.dumps(comparison["variants"][variant], indent=2), flush=True)
-
-    with open("backtest-output/sl_variant_comparison.json", "w") as file:
-        json.dump(comparison, file, indent=2)
+    with open(os.path.join(output_dir, "summary.csv"), "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(summary_rows[0]))
+        writer.writeheader()
+        writer.writerows(summary_rows)
+    final = {
+        "status": "COMPLETED",
+        "snapshot_date": "2026-11-11",
+        "strategy_commit": "e8c6768ea94da79d27fa1e7595dafde59e25c9c0",
+        "strategy_file_sha": "436e716864fac5415885b902d036ca4524152d9f",
+        "main_file_sha": "1e88a28f238645ead8abe13c203e981349d8d282",
+        "instrument": "BTC_USDT only",
+        "periods": reports,
+        "summary": summary_rows,
+        "data_manifests": manifests,
+        "limitations": [
+            "This is a historical strategy replay, not an exchange fill audit.",
+            "M1 OHLC cannot determine exact intrabar tick order; stop-first conservative handling is used.",
+            "Fees/slippage are model assumptions, not account-specific historical fills.",
+        ],
+    }
+    with open(os.path.join(output_dir, "comparison_report.json"), "w", encoding="utf-8") as f:
+        json.dump(final, f, indent=2)
+    print("FINAL SUMMARY", json.dumps(summary_rows, indent=2), flush=True)
 
 
 if __name__ == "__main__":
