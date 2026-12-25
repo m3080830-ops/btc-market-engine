@@ -738,8 +738,9 @@ def _m15_trigger(
     Confirm an H1 reaction with a closed M15 candle.
 
     after_time is the H1 candle's opening timestamp. The trigger window starts
-    at that H1 candle's close boundary and contains at most max_bars M15
-    candles. Only candles fully closed by the caller's decision time are used.
+    strictly after that H1 candle's close boundary and contains at most
+    max_bars M15 candles. The M15 candle closing exactly at the H1 boundary
+    is shared/overlapping context, not one of the post-H1 trigger candles.
     """
     r = list(m15_rows)
     if not r or max_bars <= 0:
@@ -749,7 +750,7 @@ def _m15_trigger(
     window_end = h1_close_time + int(max_bars) * 900
     candidates = [
         candle for candle in r
-        if h1_close_time <= int(candle["time"]) + 900 <= window_end
+        if h1_close_time < int(candle["time"]) + 900 <= window_end
     ]
     if not candidates:
         return None

@@ -31,7 +31,8 @@ class LogicLooseningRegressionTests(unittest.TestCase):
             result = strategy._m15_trigger(rows, "SHORT", after_time=(119 * 900) - 3600,
                                            max_bars=6, trend_mode=True)
         self.assertIsNotNone(result)
-        self.assertEqual(result["signal_time"], rows[-1]["time"])
+        # Six M15 candles close after the H1 boundary; the seventh is outside the window.
+        self.assertEqual(result["signal_time"], rows[-2]["time"])
 
     def test_extreme_ema18_extension_limit_is_unchanged(self):
         rows = [self.candle(i * 900, 100, 101, 99, 100) for i in range(120)]
@@ -43,7 +44,9 @@ class LogicLooseningRegressionTests(unittest.TestCase):
 
     def test_trend_trigger_does_not_apply_duplicate_consolidation_veto(self):
         rows = [self.candle(i * 900, 100, 102, 98, 101) for i in range(126)]
-        rows[-1] = self.candle(125 * 900, 100, 101, 98, 99)
+        # The six-candle window ends at the close of index 124; index 125
+        # closes one M15 interval later and must not be used.
+        rows[-2] = self.candle(124 * 900, 100, 101, 98, 99)
         e9, e18, av = [100.0] * len(rows), [100.5] * len(rows), [1.0] * len(rows)
         with patch.object(strategy, "_ema_state", return_value=(e9, e18, e9, e18, av)), \
              patch.object(strategy, "_trend_pullback_quality", return_value=True), \
