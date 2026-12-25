@@ -381,14 +381,24 @@ def _m15_trigger(
     Reject only when the closed M15 candle shows a clear opposing signal.
     """
     r = _closed(m15_rows)
-    candidates = [x for x in r if x["time"] > after_time]
-    if not candidates:
+    if not r:
         return None
 
-    candidates = candidates[:max_bars]
-    if not candidates:
+    # H1 reaction candles are timestamped by OPEN time. The H1 decision is
+    # not actionable until that candle has fully closed. Start the M15
+    # trigger timer at that close, then inspect ONLY the newest closed M15
+    # candle. Never return an earlier M15 trigger from the history prefix.
+    h1_confirmed_at = int(after_time) + 3600
+    latest = r[-1]
+    if int(latest["time"]) < h1_confirmed_at:
         return None
 
+    elapsed_m15_bars = (int(latest["time"]) - h1_confirmed_at) // 900
+    if elapsed_m15_bars < 0 or elapsed_m15_bars >= int(max_bars):
+        return None
+
+    # The trigger is evaluated once per newly closed M15 candle.
+    candidates = [latest]
     e9, e18, e50, e100, av = _ema_state(r)
 
     for c in candidates:
