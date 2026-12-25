@@ -642,8 +642,8 @@ def main():
             "data_manifest": manifest,
             "strategy_logic": {
                 "find_latest_setup": "Exact historical strategy.py: TREND first, then RANGE fallback when no TREND signal; Variant C filter active.",
-                "timeframes": "H4 context, H1 setup/reaction, M15 trigger; D1 EMA50 conflict filter.",
-                "entry": "Signal on completed M15 close; entry at next M1 open at the same M15 boundary.",
+                "timeframes": "H4 context, H1 setup/reaction confirmed only after full H1 close; trigger timer evaluates each newly closed M15 candle for up to 4 M15 bars; D1 EMA50 conflict filter.",
+                "entry": "H1 setup becomes eligible only after its full H1 close. Trigger is evaluated on the newest completed M15 candle only, for up to four M15 bars after H1 close; entry at next M1 open. No stale earlier M15 trigger is replayed.",
                 "sl": "Historical choose_structural_sl() only; no December 0.5% BTC hard floor.",
                 "minimum_rr": "Historical MIN_RR=1.0; planned structural target is eligibility only, no TP order.",
                 "management": "Historical main.py: at +0.5R protect -0.5R; confirmed M1 swing trailing from +0.7R; 2-left/2-right; SL only tightens.",
