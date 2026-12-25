@@ -24,35 +24,9 @@ def mirror(rows, axis=200.0):
 
 class DualTimeframeSwingStructureTests(unittest.TestCase):
     def setUp(self):
-        strategy.TREND_SWING_FILTER_DIAGNOSTICS = {
-            "candidate_signals": 0,
-            "passed_h1_filter": 0,
-            "passed_m15_filter": 0,
-            "passed_both_filters": 0,
-            "rejected_h1_filter": 0,
-            "rejected_m15_filter": 0,
-            "rejected_swing_filter": 0,
-            "seen_signal_keys": set(),
-            "passed_h1_keys": set(),
-            "passed_m15_keys": set(),
-            "passed_both_keys": set(),
-            "rejected_h1_keys": set(),
-            "rejected_m15_keys": set(),
-            "rejected_any_keys": set(),
-            "rejection_reasons": {},
-            "passed_m15_aligned": 0,
-            "passed_m15_neutral": 0,
-        }
-        strategy.TREND_EXISTING_FILTER_DIAGNOSTICS = {
-            "candidate_signals": 0, "passed_h1_filter": 0, "passed_m15_filter": 0,
-            "passed_both_filters": 0, "rejected_h1_filter": 0,
-            "rejected_m15_filter": 0, "rejected_swing_filter": 0,
-            "rejection_reasons": {},
-            "passed_m15_aligned": 0,
-            "passed_m15_neutral": 0,
-            "passed_h1_aligned": 0,
-            "passed_h1_neutral": 0,
-        }
+        self.continuation_diagnostics = strategy.new_continuation_diagnostics()
+        self.existing_diagnostics = strategy.new_existing_diagnostics()
+
 
     def test_swing_structure_is_exactly_mirrored_for_long_and_short(self):
         rows = candles(40, step=3600)
@@ -161,7 +135,7 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
                      {"ok": False, "signals": []},
                  ]), patch.object(strategy, "_trend_swing_structure_allows", return_value=swing_ok), \
                  patch.object(strategy, "_d1_ema50_conflict", return_value=False):
-                setup = strategy._trend_continuation_signal(h1, m15, direction, [])
+                setup = strategy._trend_continuation_signal(h1, m15, direction, [], diagnostics=self.continuation_diagnostics)
             self.assertIsNotNone(setup, direction)
             self.assertEqual(setup["model"], "TREND_H4_H1_M15_SWING_CONTINUATION")
             self.assertEqual(setup["direction"], direction)
@@ -192,9 +166,9 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
                  {"ok": True, "signals": ["REJECTION"]},
                  {"ok": False, "signals": []},
              ]), patch.object(strategy, "_trend_swing_structure_allows", return_value=swing_bad):
-            setup = strategy._trend_continuation_signal(h1, m15, "LONG", [])
+            setup = strategy._trend_continuation_signal(h1, m15, "LONG", [], diagnostics=self.continuation_diagnostics)
         self.assertIsNone(setup)
-        diag = strategy.TREND_SWING_FILTER_DIAGNOSTICS
+        diag = self.continuation_diagnostics
         self.assertEqual(diag["candidate_signals"], 1)
         self.assertEqual(diag["passed_h1_filter"], 1)
         self.assertEqual(diag["passed_m15_filter"], 0)
@@ -227,9 +201,9 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
                  {"ok": True, "signals": ["REJECTION"]},
                  {"ok": False, "signals": []},
              ]), patch.object(strategy, "_trend_swing_structure_allows", return_value=swing_bad):
-            setup = strategy._trend_continuation_signal(h1, m15, "LONG", [])
+            setup = strategy._trend_continuation_signal(h1, m15, "LONG", [], diagnostics=self.continuation_diagnostics)
         self.assertIsNone(setup)
-        diag = strategy.TREND_SWING_FILTER_DIAGNOSTICS
+        diag = self.continuation_diagnostics
         self.assertEqual(diag["rejected_h1_filter"], 1)
         self.assertEqual(diag["rejected_m15_filter"], 1)
         self.assertEqual(diag["rejected_swing_filter"], 1)
@@ -284,8 +258,8 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
         good = {"ok": True, "h1": {"ok": True, "reason": "confirmed"},
                 "m15": {"ok": True, "reason": "confirmed"}}
         with patch.object(strategy, "_trend_swing_structure_allows", return_value=good):
-            self.assertTrue(strategy._trend_existing_structure_allows(signal, candles(80, 3600), candles(140, 900)))
-        diag = strategy.TREND_EXISTING_FILTER_DIAGNOSTICS
+            self.assertTrue(strategy._trend_existing_structure_allows(signal, candles(80, 3600), candles(140, 900), diagnostics=self.existing_diagnostics))
+        diag = self.existing_diagnostics
         self.assertEqual(diag["candidate_signals"], 1)
         self.assertEqual(diag["passed_both_filters"], 1)
 
@@ -319,8 +293,8 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
         neutral_m15 = {"ok": False, "opposes": False, "reason": "neutral_or_micro_swing"}
         state = {"ok": False, "h1": neutral_h1, "m15": neutral_m15}
         with patch.object(strategy, "_trend_swing_structure_allows", return_value=state):
-            self.assertTrue(strategy._trend_existing_structure_allows(signal, candles(80, 3600), candles(140, 900)))
-        diag = strategy.TREND_EXISTING_FILTER_DIAGNOSTICS
+            self.assertTrue(strategy._trend_existing_structure_allows(signal, candles(80, 3600), candles(140, 900), diagnostics=self.existing_diagnostics))
+        diag = self.existing_diagnostics
         self.assertEqual(diag["passed_both_filters"], 1)
         self.assertEqual(diag["passed_h1_neutral"], 1)
         self.assertEqual(diag["passed_m15_neutral"], 1)
@@ -331,8 +305,8 @@ class DualTimeframeSwingStructureTests(unittest.TestCase):
         neutral_m15 = {"ok": False, "opposes": False, "reason": "neutral_or_micro_swing"}
         state = {"ok": False, "h1": opposing_h1, "m15": neutral_m15}
         with patch.object(strategy, "_trend_swing_structure_allows", return_value=state):
-            self.assertFalse(strategy._trend_existing_structure_allows(signal, candles(80, 3600), candles(140, 900)))
-        diag = strategy.TREND_EXISTING_FILTER_DIAGNOSTICS
+            self.assertFalse(strategy._trend_existing_structure_allows(signal, candles(80, 3600), candles(140, 900), diagnostics=self.existing_diagnostics))
+        diag = self.existing_diagnostics
         self.assertEqual(diag["rejected_h1_filter"], 1)
         self.assertEqual(diag["rejected_swing_filter"], 1)
 

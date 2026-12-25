@@ -37,22 +37,15 @@ def load_market(folder):
    rows=read_csv(path);data[symbol][tf]=rows
    manifest[f"{symbol}_{tf}"]={"rows":len(rows),"first":iso(rows[0]["time"]),"last":iso(rows[-1]["time"])}
  return data,manifest
-def empty_diag():
- return {
-  "candidate_signals":0,"passed_h1_filter":0,"passed_m15_filter":0,
-  "passed_both_filters":0,"rejected_h1_filter":0,"rejected_m15_filter":0,
-  "rejected_swing_filter":0,"rejection_reasons":{},
-  "passed_m15_aligned":0,"passed_m15_neutral":0,
-  "seen_signal_keys":set(),"passed_h1_keys":set(),"passed_m15_keys":set(),
-  "passed_both_keys":set(),"rejected_h1_keys":set(),"rejected_m15_keys":set(),
-  "rejected_any_keys":set(),
- }
-def empty_existing():
- return {"candidate_signals":0,"passed_h1_filter":0,"passed_m15_filter":0,
-  "passed_both_filters":0,"rejected_h1_filter":0,"rejected_m15_filter":0,
-  "rejected_swing_filter":0,"rejection_reasons":{},
-  "passed_m15_aligned":0,"passed_m15_neutral":0,
-  "passed_h1_aligned":0,"passed_h1_neutral":0}
+class DiagnosticStrategyProxy:
+ def __init__(self, base, continuation):
+  self._base=base; self.continuation_diagnostics=continuation
+ def __getattr__(self,name): return getattr(self._base,name)
+ def find_latest_setup(self,*args,**kwargs):
+  kwargs["diagnostics"]=self.continuation_diagnostics
+  return self._base.find_latest_setup(*args,**kwargs)
+
+
 def cls(t):
  m=str(t.get("setup_model","")).upper()
  return "TREND" if m.startswith("TREND") else "RANGE" if m.startswith("RANGE") else "OTHER"
@@ -76,8 +69,9 @@ def run_period(label,period,mod,data):
  totals={"additional_continuation":blank_agg(),"legacy_trend_gate":blank_agg()}
  reasons={"additional_continuation":{},"legacy_trend_gate":{}}
  for symbol in runner.SYMBOLS:
-  if hasattr(mod,"TREND_SWING_FILTER_DIAGNOSTICS"):mod.TREND_SWING_FILTER_DIAGNOSTICS=empty_diag()
-  if hasattr(mod,"TREND_EXISTING_FILTER_DIAGNOSTICS"):mod.TREND_EXISTING_FILTER_DIAGNOSTICS=empty_existing()
+  continuation_diag=mod.new_continuation_diagnostics() if hasattr(mod,"new_continuation_diagnostics") else None
+  proxy=DiagnosticStrategyProxy(mod,continuation_diag) if continuation_diag is not None else mod
+  runner.strategy=proxy
   result=runner.process_symbol(symbol,data[symbol],label,trend_min_sl_pct=.005,range_min_sl_pct=.005)
   closed=list(result["closed_trades"]);opened=[result["open_at_end"]] if result.get("open_at_end") else []
   if label.endswith("_trend_only"):
@@ -89,14 +83,11 @@ def run_period(label,period,mod,data):
    "data_quality":result["data_quality"],"m1_processed":result["m1_processed"],
    "htf_visibility_checks":result["htf_visibility_checks"],"rejections":result["rejections"],
   }
-  if hasattr(mod,"TREND_SWING_FILTER_DIAGNOSTICS"):
-   d=mod.TREND_SWING_FILTER_DIAGNOSTICS
-   for k in add_keys:totals["additional_continuation"][k]+=int(d.get(k,0))
+  if continuation_diag is not None:
+   d=continuation_diag
+   for k in ("candidate_signals","passed_h1_filter","passed_m15_filter","rejected_h1_filter","rejected_m15_filter","rejected_swing_filter","passed_m15_aligned","passed_m15_neutral"):
+    totals["additional_continuation"][k]+=int(d.get(k,0))
    for k,v in d.get("rejection_reasons",{}).items():reasons["additional_continuation"][k]=reasons["additional_continuation"].get(k,0)+v
-  if hasattr(mod,"TREND_EXISTING_FILTER_DIAGNOSTICS"):
-   d=mod.TREND_EXISTING_FILTER_DIAGNOSTICS
-   for k in add_keys:totals["legacy_trend_gate"][k]+=int(d.get(k,0))
-   for k,v in d.get("rejection_reasons",{}).items():reasons["legacy_trend_gate"][k]=reasons["legacy_trend_gate"].get(k,0)+v
  by_class={}
  for kind in ("TREND","RANGE","OTHER"):
   by_class[kind]=summary([x for x in all_closed if cls(x)==kind],[x for x in all_open if cls(x)==kind])

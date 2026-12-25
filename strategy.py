@@ -913,7 +913,7 @@ def _d1_ema50_conflict(d1_rows, direction, price, signal_time, rows_are_closed=F
     return False
 
 
-def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None, rows_are_closed=False):
+def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None, rows_are_closed=False, diagnostics=None):
     h4 = _h4_context(h4_rows, rows_are_closed=rows_are_closed)
     if h4["bias"] is None:
         return None
@@ -939,7 +939,7 @@ def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None, rows_are_closed=Fals
         return None
     h1_setup = _find_h1_setup_before(h1_rows, r15[-1]["time"], direction, rows_are_closed=rows_are_closed)
     if not h1_setup:
-        return _trend_continuation_signal(h1_closed, r15, direction, d1_rows, rows_are_closed=rows_are_closed)
+        return _trend_continuation_signal(h1_closed, r15, direction, d1_rows, rows_are_closed=rows_are_closed, diagnostics=diagnostics)
     if h1_setup.get("level_type") == "EMA9_18":
         anchor_low, anchor_high = min(h1_setup["ema9"], h1_setup["ema18"]), max(h1_setup["ema9"], h1_setup["ema18"])
     elif h1_setup.get("level_type") == "EMA50":
@@ -950,7 +950,7 @@ def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None, rows_are_closed=Fals
         anchor_low = anchor_high = level
     trigger = _m15_trigger(r15, direction, h1_setup["signal_time"], anchor_low=anchor_low, anchor_high=anchor_high, max_bars=4)
     if not trigger:
-        return _trend_continuation_signal(h1_closed, r15, direction, d1_rows, rows_are_closed=rows_are_closed)
+        return _trend_continuation_signal(h1_closed, r15, direction, d1_rows, rows_are_closed=rows_are_closed, diagnostics=diagnostics)
     if _d1_ema50_conflict(d1_rows, direction, trigger["price"], trigger["signal_time"], rows_are_closed=rows_are_closed):
         return None
     trigger["model"] = "TREND_H4_H1_M15"
@@ -1075,7 +1075,7 @@ def _trend_swing_structure_allows(h1_rows, m15_rows, direction, signal_time=None
     }
 
 
-def _trend_continuation_signal(h1_rows, m15_rows, direction, d1_rows=None, rows_are_closed=True):
+def _trend_continuation_signal(h1_rows, m15_rows, direction, d1_rows=None, rows_are_closed=True, diagnostics=None):
     """
     Additional TREND setup family: another M15 EMA9/18 pullback/reclaim in an
     aligned H1/M15 trend. Unlike the original single H1 reaction setup, this
@@ -1119,9 +1119,27 @@ def _trend_continuation_signal(h1_rows, m15_rows, direction, d1_rows=None, rows_
     # Signal evaluation is pure: no module-global diagnostic counters or sets.
     # The explicit signal timestamp limits H1/M15 inputs to candles closed by
     # the signal M15 boundary (including the signal candle itself).
-    swing = _trend_swing_structure_allows(
-        h1_rows, m15_rows, direction, signal_time=int(candle["time"])
-    )
+    swing = _trend_swing_structure_allows(h1_rows, m15_rows, direction, signal_time=int(candle["time"]))
+    if diagnostics is not None:
+        key = f"{direction}:{int(candle['time'])}"
+        if key not in diagnostics["seen_signal_keys"]:
+            diagnostics["seen_signal_keys"].add(key); diagnostics["candidate_signals"] += 1
+        h1_ok, m15_bad = bool(swing["h1"]["ok"]), bool(swing["m15"].get("opposes", False))
+        if h1_ok: diagnostics["passed_h1_keys"].add(key)
+        else:
+            diagnostics["rejected_h1_keys"].add(key); diagnostics["rejected_h1_filter"] += 1
+        if m15_bad:
+            diagnostics["rejected_m15_keys"].add(key); diagnostics["rejected_m15_filter"] += 1
+        else:
+            diagnostics["passed_m15_keys"].add(key)
+            diagnostics["passed_m15_aligned" if swing["m15"].get("ok") else "passed_m15_neutral"] += 1
+        if h1_ok and not m15_bad: diagnostics["passed_both_keys"].add(key)
+        else:
+            diagnostics["rejected_any_keys"].add(key); diagnostics["rejected_swing_filter"] += 1
+            reason = swing["h1"].get("reason") if not h1_ok else swing["m15"].get("reason")
+            diagnostics["rejection_reasons"][reason] = diagnostics["rejection_reasons"].get(reason, 0) + 1
+        diagnostics["passed_h1_filter"] = len(diagnostics["passed_h1_keys"])
+        diagnostics["passed_m15_filter"] = len(diagnostics["passed_m15_keys"])
     if not swing["h1"]["ok"] or swing["m15"].get("opposes", False):
         return None
 
@@ -1154,21 +1172,50 @@ def _trend_continuation_signal(h1_rows, m15_rows, direction, d1_rows=None, rows_
 # BTC/ETH and LONG/SHORT.
 
 
-def _trend_existing_structure_allows(signal, h1_rows, m15_rows):
+def new_continuation_diagnostics():
+    return {"candidate_signals": 0, "passed_h1_filter": 0, "passed_m15_filter": 0,
+            "rejected_h1_filter": 0, "rejected_m15_filter": 0, "rejected_swing_filter": 0,
+            "passed_m15_aligned": 0, "passed_m15_neutral": 0, "rejection_reasons": {},
+            "seen_signal_keys": set(), "passed_h1_keys": set(), "passed_m15_keys": set(),
+            "passed_both_keys": set(), "rejected_h1_keys": set(), "rejected_m15_keys": set(),
+            "rejected_any_keys": set()}
+
+
+def new_existing_diagnostics():
+    return {"candidate_signals": 0, "passed_h1_filter": 0, "passed_m15_filter": 0,
+            "passed_both_filters": 0, "rejected_h1_filter": 0, "rejected_m15_filter": 0,
+            "rejected_swing_filter": 0, "rejection_reasons": {},
+            "passed_m15_aligned": 0, "passed_m15_neutral": 0,
+            "passed_h1_aligned": 0, "passed_h1_neutral": 0}
+
+
+def _trend_existing_structure_allows(signal, h1_rows, m15_rows, diagnostics=None):
     """Pure opposing-structure veto for legacy TREND setups."""
     if not signal:
         return True
     model = str(signal.get("model", "")).upper()
     if not model.startswith("TREND") or "SWING_CONTINUATION" in model:
         return True
-    state = _trend_swing_structure_allows(
-        h1_rows, m15_rows, signal["direction"],
-        signal_time=signal.get("signal_time"),
-    )
-    return not (
-        state["h1"].get("opposes", False)
-        or state["m15"].get("opposes", False)
-    )
+    state = _trend_swing_structure_allows(h1_rows, m15_rows, signal["direction"], signal_time=signal.get("signal_time"))
+    h1_bad, m15_bad = bool(state["h1"].get("opposes", False)), bool(state["m15"].get("opposes", False))
+    allowed = not (h1_bad or m15_bad)
+    if diagnostics is not None:
+        diagnostics["candidate_signals"] += 1
+        diagnostics["passed_h1_filter"] += int(not h1_bad)
+        diagnostics["passed_m15_filter"] += int(not m15_bad)
+        diagnostics["passed_both_filters"] += int(allowed)
+        diagnostics["rejected_h1_filter"] += int(h1_bad)
+        diagnostics["rejected_m15_filter"] += int(m15_bad)
+        diagnostics["rejected_swing_filter"] += int(not allowed)
+        diagnostics["passed_h1_aligned"] += int(bool(state["h1"].get("ok")))
+        diagnostics["passed_h1_neutral"] += int(not state["h1"].get("ok") and not h1_bad)
+        diagnostics["passed_m15_aligned"] += int(bool(state["m15"].get("ok")))
+        diagnostics["passed_m15_neutral"] += int(not state["m15"].get("ok") and not m15_bad)
+        for stage, bad in (("h1", h1_bad), ("m15", m15_bad)):
+            if bad:
+                reason = state[stage].get("reason", "opposing_confirmed_structure")
+                diagnostics["rejection_reasons"][reason] = diagnostics["rejection_reasons"].get(reason, 0) + 1
+    return allowed
 
 
 def _m15_trend_structure_opposes(rows, direction):
@@ -1200,13 +1247,16 @@ def _m15_trend_structure_opposes(rows, direction):
     return False
 
 
-def _variant_c_allows(signal, closed_m15_rows):
+def _variant_c_allows(signal, closed_m15_rows, diagnostics=None):
     """Keep all RANGE setups; veto only TREND setups against intact M15 structure."""
     if not signal or not str(signal.get("model", "")).upper().startswith("TREND"):
         return True
-    return not _m15_trend_structure_opposes(closed_m15_rows, signal["direction"])
+    rejected = _m15_trend_structure_opposes(closed_m15_rows, signal["direction"])
+    if diagnostics is not None and rejected:
+        diagnostics["rejection_reasons"]["variant_c_opposing_m15"] = diagnostics["rejection_reasons"].get("variant_c_opposing_m15", 0) + 1
+    return not rejected
 
-def find_latest_setup(h4_rows, h1_rows, m15_rows, d1_rows=None, as_of_ts=None):
+def find_latest_setup(h4_rows, h1_rows, m15_rows, d1_rows=None, as_of_ts=None, diagnostics=None):
     """Evaluate the latest M15 trigger at an explicit close boundary."""
     if not m15_rows: return None
     h4_rows, h1_rows = _normalize_rows(h4_rows), _normalize_rows(h1_rows)
@@ -1218,18 +1268,18 @@ def find_latest_setup(h4_rows, h1_rows, m15_rows, d1_rows=None, as_of_ts=None):
     m15c = _closed_at(m15_rows, 900, as_of_ts)
     d1c = _closed_at(d1_rows or [], 86400, as_of_ts)
     if len(m15c) < 120: return None
-    trend = _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True)
+    trend = (_trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True) if diagnostics is None else _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True, diagnostics=diagnostics))
     if trend and str(trend.get("model", "")).upper().startswith("TREND"):
-        if not _variant_c_allows(trend,m15c):
+        if not _variant_c_allows(trend,m15c, diagnostics=diagnostics):
             return None
-        if not _trend_existing_structure_allows(trend,h1c,m15c):
+        if not _trend_existing_structure_allows(trend,h1c,m15c, diagnostics=diagnostics):
             return None
         return trend
     # TREND-only mode: never fall back to RANGE when no valid TREND setup exists.
     return None
 
 
-def find_historical_setups(h4_rows, h1_rows, m15_rows, d1_rows=None):
+def find_historical_setups(h4_rows, h1_rows, m15_rows, d1_rows=None, diagnostics=None):
     """Chronological replay using only candles fully closed at each M15 boundary."""
     h4_rows, h1_rows = _normalize_rows(h4_rows), _normalize_rows(h1_rows)
     m15_rows, d1_rows = _normalize_rows(m15_rows), _normalize_rows(d1_rows or [])
@@ -1244,12 +1294,12 @@ def find_historical_setups(h4_rows, h1_rows, m15_rows, d1_rows=None):
         m15c = _closed_at(m15_rows,900,decision_time)
         d1c = _closed_at(d1_rows or [],86400,decision_time)
         if len(m15c)<120 or m15c[-1]["time"]!=trigger["time"]: continue
-        signal = _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True)
+        signal = (_trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True) if diagnostics is None else _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True, diagnostics=diagnostics))
         # TREND-only mode: reject missing or non-TREND signals; never evaluate RANGE.
         if signal is None or not str(signal.get("model", "")).upper().startswith("TREND"):
             continue
-        if not _variant_c_allows(signal,m15c): continue
-        if not _trend_existing_structure_allows(signal,h1c,m15c): continue
+        if not _variant_c_allows(signal,m15c, diagnostics=diagnostics): continue
+        if not _trend_existing_structure_allows(signal,h1c,m15c, diagnostics=diagnostics): continue
         if last_signal is not None and i-last_signal<COOLDOWN_CANDLES: continue
         out.append(signal); last_signal=i
     return out
