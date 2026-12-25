@@ -29,7 +29,10 @@ else:
 
 LIVE_EXECUTORS = {}
 LIVE_REFRESH_LOCK = threading.Lock()
+LIVE_REFRESH_REQUEST = threading.Event()
+LIVE_REFRESH_WORKER_STARTED = False
 M15_WS_LAST_CANDLE = {}
+LATEST_M1_PRICES = {}
 # One-time per position: deep M1 recovery when the position predates the
 # normal 2,000-candle window and its recorded max-R never reached protection.
 M1_TRAIL_BACKFILL_DONE = set()
@@ -1984,7 +1987,12 @@ def manage_open_positions(symbol, m1, m15, live_executor=None):
                 last_m1_candle=processed_candle,
             )
             confirmed_sl = float(row["position_sl"])
+            confirmed_trail_time = row["trail_time"]
+            confirmed_trail_price = row["trail_price"]
             if stop_changed and current_sl != confirmed_sl:
+                # A candidate is not a trail event until the exchange confirms it.
+                # live_refresh() serializes manager calls; the executor additionally
+                # serializes stop updates per instance to prevent POST races.
                 live_executor._log(
                     "SL_PROTECTION_CHECK",
                     symbol=symbol, setup_time=row["setup_time"],
@@ -1995,15 +2003,24 @@ def manage_open_positions(symbol, m1, m15, live_executor=None):
                     exchange_sl=confirmed_sl, candidate_sl=current_sl,
                 )
                 try:
-                    if live_executor.update_stop(
+                    updated = live_executor.update_stop(
                         int(row["setup_time"]), direction, current_sl
-                    ):
+                    )
+                    if updated:
                         confirmed_sl = current_sl
+                        confirmed_trail_time = stop_change_time
+                        confirmed_trail_price = confirmed_sl
                         live_executor._log(
                             "SL_PROTECTION_CONFIRMED",
                             symbol=symbol, setup_time=row["setup_time"],
                             sl=confirmed_sl, max_r=round(max_r, 5),
                             candle_time=stop_change_time,
+                        )
+                    else:
+                        live_executor._log(
+                            "SL_PROTECTION_NOT_CONFIRMED",
+                            symbol=symbol, setup_time=row["setup_time"],
+                            candidate_sl=current_sl, reason="UPDATE_STOP_RETURNED_FALSE",
                         )
                 except Exception as live_exc:
                     live_executor._log(
@@ -2020,8 +2037,8 @@ def manage_open_positions(symbol, m1, m15, live_executor=None):
                 position_max_r=max_r, position_min_r=min_r,
                 trail_r=trail_r, position_sl=confirmed_sl,
                 position_last_candle=processed_candle,
-                trail_time=stop_change_time if stop_changed else row["trail_time"],
-                trail_price=confirmed_sl if stop_changed and confirmed_sl == current_sl else row["trail_price"],
+                trail_time=confirmed_trail_time,
+                trail_price=confirmed_trail_price,
             )
             continue
 
@@ -2052,6 +2069,12 @@ def _live_refresh_impl():
             d1 = get_klines(symbol, "Day1", D1_HISTORY)
             m15 = get_klines(symbol, "Min15", 500)
             m1 = get_klines(symbol, "Min1", 2000)
+            if m1:
+                latest_closed_m1 = closed(m1)
+                if latest_closed_m1:
+                    cached = state_get("latest_m1_prices", {}) or {}
+                    cached[symbol] = float(latest_closed_m1[-1]["close"])
+                    state_set("latest_m1_prices", cached)
 
             # The normal M1 window is ~33 hours. If an exchange position is
             # older than that and its stored max-R is still below +0.5R, the
@@ -2345,6 +2368,24 @@ def live_refresh():
         LIVE_REFRESH_LOCK.release()
 
 
+def live_refresh_worker():
+    """Debounced worker for WebSocket-triggered refreshes."""
+    while True:
+        LIVE_REFRESH_REQUEST.wait()
+        LIVE_REFRESH_REQUEST.clear()
+        # Small debounce window coalesces BTC/ETH rollover pushes.
+        time.sleep(0.20)
+        if LIVE_REFRESH_REQUEST.is_set():
+            LIVE_REFRESH_REQUEST.clear()
+        try:
+            live_refresh()
+        except Exception as exc:
+            print(
+                f"LIVE_REFRESH_WORKER error={type(exc).__name__} detail={str(exc)[:160]}",
+                flush=True,
+            )
+
+
 def mexc_m15_websocket_loop():
     """Wake the strategy immediately when MEXC starts a new M15 candle."""
     try:
@@ -2409,7 +2450,9 @@ def mexc_m15_websocket_loop():
                     f"closed_candle={previous} next_candle={candle_time}",
                     flush=True,
                 )
-                live_refresh()
+                # Coalesce candle-rollover notifications. The WS callback only
+                # signals a worker; REST and strategy work never runs on this thread.
+                LIVE_REFRESH_REQUEST.set()
         except Exception as exc:
             print(f"MEXC_WS event=MESSAGE_ERROR error={type(exc).__name__} detail={str(exc)[:140]}", flush=True)
 
@@ -2660,13 +2703,11 @@ def dashboard():
         "last_live_update"
     )
 
-    current_prices = {}
-    for symbol in SYMBOLS:
-        try:
-            latest = get_klines(symbol, "Min1", 2)
-            current_prices[symbol] = fmt_num(latest[-1]["close"]) if latest else "—"
-        except Exception:
-            current_prices[symbol] = "—"
+    cached_prices = state_get("latest_m1_prices", {}) or {}
+    current_prices = {
+        symbol: fmt_num(cached_prices[symbol]) if cached_prices.get(symbol) is not None else "—"
+        for symbol in SYMBOLS
+    }
 
     closed_rows = [
         row for row in rows
@@ -5570,6 +5611,10 @@ def engine_loop():
 
     # M15 close events trigger immediately over WebSocket; 30s REST loop
     # remains for closed-M1 trailing and position reconciliation.
+    global LIVE_REFRESH_WORKER_STARTED
+    if not LIVE_REFRESH_WORKER_STARTED:
+        threading.Thread(target=live_refresh_worker, daemon=True).start()
+        LIVE_REFRESH_WORKER_STARTED = True
     threading.Thread(target=mexc_m15_websocket_loop, daemon=True).start()
 
     while True:
