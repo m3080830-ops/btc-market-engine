@@ -25,7 +25,7 @@ jobs:
           python-version: "3.12"
       - name: Download the same four archived BTC datasets
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p /tmp/archive/nov /tmp/archive/dec7 /tmp/archive/dec16 /tmp/archive/dec23
