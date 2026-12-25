@@ -1249,8 +1249,7 @@ def _trend_existing_structure_allows(signal, h1_rows, m15_rows, diagnostics=None
         return True
     state = _trend_swing_structure_allows(h1_rows, m15_rows, signal["direction"], signal_time=signal.get("signal_time"), filter_profile=filter_profile)
     h1_bad, m15_bad = bool(state["h1"].get("opposes", False)), bool(state["m15"].get("opposes", False))
-    h1_missing_alignment = not bool(state["h1"].get("ok")) and not h1_bad
-    allowed = not (h1_bad or m15_bad or (h1_missing_alignment and str(filter_profile).lower() != "relaxed"))
+    allowed = not (h1_bad or m15_bad)
     if diagnostics is not None:
         diagnostics["candidate_signals"] += 1
         diagnostics["passed_h1_filter"] += int(not h1_bad)
@@ -1320,7 +1319,14 @@ def find_latest_setup(h4_rows, h1_rows, m15_rows, d1_rows=None, as_of_ts=None, d
     m15c = _closed_at(m15_rows, 900, as_of_ts)
     d1c = _closed_at(d1_rows or [], 86400, as_of_ts)
     if len(m15c) < 120: return None
-    trend = (_trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True, filter_profile=filter_profile) if diagnostics is None else _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True, diagnostics=diagnostics, filter_profile=filter_profile))
+    if diagnostics is None and str(filter_profile).lower() == "strict":
+        trend = _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True)
+    elif diagnostics is None:
+        trend = _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True, filter_profile=filter_profile)
+    elif str(filter_profile).lower() == "strict":
+        trend = _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True, diagnostics=diagnostics)
+    else:
+        trend = _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True, diagnostics=diagnostics, filter_profile=filter_profile)
     if trend and str(trend.get("model", "")).upper().startswith("TREND"):
         if str(filter_profile).lower() != "relaxed" and not _variant_c_allows(trend,m15c, diagnostics=diagnostics):
             return None
@@ -1346,7 +1352,14 @@ def find_historical_setups(h4_rows, h1_rows, m15_rows, d1_rows=None, diagnostics
         m15c = _closed_at(m15_rows,900,decision_time)
         d1c = _closed_at(d1_rows or [],86400,decision_time)
         if len(m15c)<120 or m15c[-1]["time"]!=trigger["time"]: continue
-        signal = (_trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True) if diagnostics is None else _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True, diagnostics=diagnostics))
+        if diagnostics is None and str(filter_profile).lower() == "strict":
+            signal = _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True)
+        elif diagnostics is None:
+            signal = _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True, filter_profile=filter_profile)
+        elif str(filter_profile).lower() == "strict":
+            signal = _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True, diagnostics=diagnostics)
+        else:
+            signal = _trend_signal(h4c,h1c,m15c,d1c,rows_are_closed=True, diagnostics=diagnostics, filter_profile=filter_profile)
         # TREND-only mode: reject missing or non-TREND signals; never evaluate RANGE.
         if signal is None or not str(signal.get("model", "")).upper().startswith("TREND"):
             continue
