@@ -378,7 +378,7 @@ def _h1_range_reaction(h1_rows):
 
 
 def _m15_trigger_closed(
-    m15_rows,
+    m15_closed_rows,
     direction,
     after_time,
     anchor_low=None,
