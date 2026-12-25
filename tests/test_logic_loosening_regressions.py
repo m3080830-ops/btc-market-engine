@@ -27,7 +27,7 @@ class LogicLooseningRegressionTests(unittest.TestCase):
         e9, e18, av = [100.0] * len(rows), [100.5] * len(rows), [1.0] * len(rows)
         with patch.object(strategy, "_ema_state", return_value=(e9, e18, e9, e18, av)), \
              patch.object(strategy, "_trend_pullback_quality", return_value=True), \
-             patch.object(strategy, "price_action", return_value={"ok": True, "signals": ["TEST"]}):
+             patch.object(strategy, "price_action", side_effect=lambda candle, prev, direction: {"ok": direction == "SHORT", "signals": ["TEST"] if direction == "SHORT" else []}):
             result = strategy._m15_trigger(rows, "SHORT", after_time=(119 * 900) - 3600,
                                            max_bars=6, trend_mode=True)
         self.assertIsNotNone(result)
