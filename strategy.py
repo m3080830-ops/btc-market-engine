@@ -597,12 +597,12 @@ def _h1_counter_reaction_veto(h1_rows, direction):
     body = _body(c)
     if direction == "SHORT":
         lower_wick = min(c["open"], c["close"]) - c["low"]
-        recovered_from_low = c["close"] >= c["low"] + rng * 0.40
-        return lower_wick >= max(body * 1.2, rng * 0.35) and recovered_from_low
+        recovered_from_low = c["close"] >= c["low"] + rng * 0.55
+        return lower_wick >= max(body * 1.5, rng * 0.45) and recovered_from_low
 
     upper_wick = c["high"] - max(c["open"], c["close"])
-    rejected_from_high = c["close"] <= c["high"] - rng * 0.40
-    return upper_wick >= max(body * 1.2, rng * 0.35) and rejected_from_high
+    rejected_from_high = c["close"] <= c["high"] - rng * 0.55
+    return upper_wick >= max(body * 1.5, rng * 0.45) and rejected_from_high
 
 
 def _h1_opposing_reaction_veto(h1_rows, direction):
@@ -797,9 +797,8 @@ def _m15_trigger(
             continue
         if trend_mode and not _trend_pullback_quality(r, i, direction, a):
             continue
-        if trend_mode and _m15_trend_consolidation_block(r, i, direction):
-            continue
-
+        # Avoid applying consolidation/compression as a duplicate hard veto;
+        # confirmed opposing M15 structure (Variant C) remains the safeguard.
         pa = price_action(c, prev, direction)
         opposite = "SHORT" if direction == "LONG" else "LONG"
         opposite_pa = price_action(c, prev, opposite)
@@ -948,11 +947,10 @@ def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None, rows_are_closed=Fals
         level = h1_setup.get("level")
         if level is None: return None
         anchor_low = anchor_high = level
-    trigger = _m15_trigger(r15, direction, h1_setup["signal_time"], anchor_low=anchor_low, anchor_high=anchor_high, max_bars=4)
+    trigger = _m15_trigger(r15, direction, h1_setup["signal_time"], anchor_low=anchor_low, anchor_high=anchor_high, max_bars=6)
     if not trigger:
         return _trend_continuation_signal(h1_closed, r15, direction, d1_rows, rows_are_closed=rows_are_closed, diagnostics=diagnostics, filter_profile=filter_profile)
-    if _d1_ema50_conflict(d1_rows, direction, trigger["price"], trigger["signal_time"], rows_are_closed=rows_are_closed):
-        return None
+    # D1 EMA50 remains diagnostic-only on this experimental branch.
     trigger["model"] = "TREND_H4_H1_M15"
     trigger["h4_bias"] = direction
     trigger["h4_strength"] = h4["strength"]
@@ -1101,8 +1099,12 @@ def _trend_continuation_signal(h1_rows, m15_rows, direction, d1_rows=None, rows_
     zone_low, zone_high = min(e9[i], e18[i]), max(e9[i], e18[i])
     touched_fast_zone = (
         float(candle["low"]) <= zone_high + 0.20 * atr_value
-        and float(candle["high"]) >= zone_low - 0.20 * atr_value
+        and float(candle["high"]) >= zone_low - 0.35 * atr_value
     )
+    # A closed reclaim slightly beyond the touch window is acceptable when
+    # still near EMA18. The independent 0.65 ATR extension cap is unchanged.
+    if not touched_fast_zone and abs(float(candle["close"]) - float(e18[i])) <= 0.45 * atr_value:
+        touched_fast_zone = True
     if not touched_fast_zone:
         return None
     if not _m15_fast_ema_confirms(candle, direction, e9[i], e18[i]):
@@ -1147,11 +1149,7 @@ def _trend_continuation_signal(h1_rows, m15_rows, direction, d1_rows=None, rows_
     if not swing.get("h1_allowed", swing["h1"]["ok"]) or swing["m15"].get("opposes", False):
         return None
 
-    if _d1_ema50_conflict(
-        d1_rows or [], direction, float(candle["close"]),
-        int(candle["time"]), rows_are_closed=rows_are_closed
-    ):
-        return None
+    # D1 EMA50 is intentionally not an entry veto in this experiment.
     return {
         "signal_time": int(candle["time"]),
         "direction": direction,
