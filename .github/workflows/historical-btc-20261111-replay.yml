@@ -35,10 +35,10 @@ jobs:
           gh run download 51276044373 --repo m3080830-ops/btc-market-engine --name trend-only-btc-m1-postdeploy-20261216-23 -D /tmp/archive/dec16
           gh run download 51699970330 --repo m3080830-ops/btc-market-engine --name btc-eth-m1-filter-comparison-20261223-24 -D /tmp/archive/dec23
           for tf in Min1 Min15 Min60 Hour4 Day1; do
-            cp "/tmp/archive/nov/BTC_\${tf}.csv" "backtest-input/nov_2w/BTC_USDT_\${tf}.csv"
-            cp "/tmp/archive/dec7/backtest-output/BTC_USDT_\${tf}.csv" "backtest-input/dec_2w/BTC_USDT_\${tf}.csv"
-            cp "/tmp/archive/dec16/backtest-output/trend-only-btc-m1-20261216-23/BTC_USDT_\${tf}.csv" "backtest-input/dec_1w/BTC_USDT_\${tf}.csv"
-            cp "/tmp/archive/dec23/backtest-output/m1-filter-comparison-20261223-24/BTC_USDT_\${tf}.csv" "backtest-input/dec_1d/BTC_USDT_\${tf}.csv"
+            cp "/tmp/archive/nov/BTC_${tf}.csv" "backtest-input/nov_2w/BTC_USDT_${tf}.csv"
+            cp "/tmp/archive/dec7/backtest-output/BTC_USDT_${tf}.csv" "backtest-input/dec_2w/BTC_USDT_${tf}.csv"
+            cp "/tmp/archive/dec16/backtest-output/trend-only-btc-m1-20261216-23/BTC_USDT_${tf}.csv" "backtest-input/dec_1w/BTC_USDT_${tf}.csv"
+            cp "/tmp/archive/dec23/backtest-output/m1-filter-comparison-20261223-24/BTC_USDT_${tf}.csv" "backtest-input/dec_1d/BTC_USDT_${tf}.csv"
           done
           echo "HISTORICAL_ARCHIVES_READY"
           wc -l backtest-input/*/BTC_USDT_Min1.csv
