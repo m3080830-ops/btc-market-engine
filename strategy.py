@@ -79,8 +79,8 @@ def _context_at(rows, ts):
     return [x for x in rows if x["time"] <= ts]
 
 
-def _h4_context(h4_rows):
-    r = _closed(h4_rows)
+def _h4_context_closed(h4_closed_rows):
+    r = h4_closed_rows
     if len(r) < 120:
         return {"regime": "NEUTRAL", "bias": None}
 
@@ -149,6 +149,10 @@ def _h4_context(h4_rows):
         return {"regime": "BIAS", "bias": "SHORT", "strength": "SOFT"}
 
     return {"regime": "NEUTRAL", "bias": None, "strength": "NEUTRAL"}
+
+
+def _h4_context(h4_rows):
+    return _h4_context_closed(_closed(h4_rows))
 
 
 def market_context(h1_rows):
@@ -261,8 +265,8 @@ def price_action(candle, prev_rows, direction):
     return {"ok": bool(signals), "signals": signals}
 
 
-def _h1_reaction(h1_rows, direction):
-    r = _closed(h1_rows)
+def _h1_reaction_closed(h1_closed_rows, direction):
+    r = h1_closed_rows
     if len(r) < 60:
         return None
 
@@ -315,8 +319,12 @@ def _h1_reaction(h1_rows, direction):
     }
 
 
-def _h1_range_reaction(h1_rows):
-    r = _closed(h1_rows)
+def _h1_reaction(h1_rows, direction):
+    return _h1_reaction_closed(_closed(h1_rows), direction)
+
+
+def _h1_range_reaction_closed(h1_closed_rows):
+    r = h1_closed_rows
     if len(r) < 60:
         return None
 
@@ -365,7 +373,11 @@ def _h1_range_reaction(h1_rows):
     return None
 
 
-def _m15_trigger(
+def _h1_range_reaction(h1_rows):
+    return _h1_range_reaction_closed(_closed(h1_rows))
+
+
+def _m15_trigger_closed(
     m15_rows,
     direction,
     after_time,
@@ -383,14 +395,16 @@ def _m15_trigger(
     # Callers pass the already-closed M15 series. Do not apply _closed()
     # again here: that would silently discard another candle and, more
     # importantly, allow the search to drift back to an old trigger.
-    r = list(m15_rows)
+    r = m15_closed_rows
     if not r:
         return None
 
     # A live trigger is valid only on the newest fully closed M15 candle.
     # Falling back to an earlier candle can replay an expired setup on every
     # scan; the live executor then rejects it as stale forever.
-    candidates = [r[-1]] if r[-1]["time"] > after_time else []
+    h1_confirmed_at = int(after_time) + 3600
+    elapsed_m15_bars = (r[-1]["time"] - h1_confirmed_at) // 900
+    candidates = [r[-1]] if 0 <= elapsed_m15_bars < max_bars else []
 
     if not candidates:
         return None
@@ -437,11 +451,15 @@ def _m15_trigger(
     return None
 
 
-def _find_h1_setup_before(h1_rows, m15_signal_time, direction):
+def _m15_trigger(m15_rows, direction, after_time, anchor_low=None, anchor_high=None, max_bars=4):
+    return _m15_trigger_closed(_closed(m15_rows), direction, after_time, anchor_low, anchor_high, max_bars)
+
+
+def _find_h1_setup_before_closed(h1_closed_rows, m15_signal_time, direction):
     # Look at the latest closed H1 candle before the M15 trigger and a
     # small window before it. This prevents a missed H1 reaction when the
     # M15 trigger arrives later in the hour.
-    r = [x for x in _closed(h1_rows) if x["time"] <= m15_signal_time]
+    r = [x for x in h1_closed_rows if x["time"] <= m15_signal_time]
     if len(r) < 60:
         return None
 
@@ -449,7 +467,7 @@ def _find_h1_setup_before(h1_rows, m15_signal_time, direction):
     # later closed candles have clearly moved against it.
     for end in range(len(r), max(len(r) - 3, 60), -1):
         prefix = r[:end]
-        reaction = _h1_reaction(prefix, direction)
+        reaction = _h1_reaction_closed(prefix, direction)
         if not reaction:
             continue
 
@@ -491,16 +509,20 @@ def _find_h1_setup_before(h1_rows, m15_signal_time, direction):
     return None
 
 
-def _d1_ema50_conflict(d1_rows, direction, price, signal_time):
+def _find_h1_setup_before(h1_rows, m15_signal_time, direction):
+    return _find_h1_setup_before_closed(_closed(h1_rows), m15_signal_time, direction)
+
+
+def _d1_ema50_conflict_closed(d1_closed_rows, direction, price, signal_time):
     """
     Protect trend entries around D1 EMA50.
     Require a completed daily candle to confirm a break through EMA50 before
     taking a trade on the opposite side while price is still near that level.
     """
-    if not d1_rows:
+    if not d1_closed_rows:
         return False
 
-    daily = [x for x in _closed(_context_at(d1_rows, signal_time))]
+    daily = [x for x in d1_closed_rows if x["time"] <= signal_time]
     if len(daily) < 55:
         return False
 
@@ -522,18 +544,22 @@ def _d1_ema50_conflict(d1_rows, direction, price, signal_time):
     return False
 
 
-def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None):
-    h4 = _h4_context(h4_rows)
+def _d1_ema50_conflict(d1_rows, direction, price, signal_time):
+    return _d1_ema50_conflict_closed(_closed(_context_at(d1_rows, signal_time)), direction, price, signal_time)
+
+
+def _trend_signal_closed(h4_closed_rows, h1_closed_rows, m15_closed_rows, d1_closed_rows=None):
+    h4 = _h4_context_closed(h4_closed_rows)
     if h4["bias"] is None:
         return None
 
     direction = h4["bias"]
-    r15 = _closed(m15_rows)
+    r15 = m15_closed_rows
     if len(r15) < 110:
         return None
 
     # IMPORTANT: H1 reaction comes first. Only then may M15 trigger.
-    h1_setup = _find_h1_setup_before(h1_rows, r15[-1]["time"], direction)
+    h1_setup = _find_h1_setup_before_closed(h1_closed_rows, r15[-1]["time"], direction)
     if not h1_setup:
         return None
 
@@ -550,7 +576,7 @@ def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None):
         anchor_low = level
         anchor_high = level
 
-    trigger = _m15_trigger(
+    trigger = _m15_trigger_closed(
         r15,
         direction,
         h1_setup["signal_time"],
@@ -563,8 +589,8 @@ def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None):
 
     # Do not enter directly into a nearby D1 EMA50 reaction unless the daily
     # close has confirmed a break through that level in the trade direction.
-    if _d1_ema50_conflict(
-        d1_rows, direction, trigger["price"], trigger["signal_time"]
+    if _d1_ema50_conflict_closed(
+        d1_closed_rows, direction, trigger["price"], trigger["signal_time"]
     ):
         return None
 
@@ -577,23 +603,27 @@ def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None):
     return trigger
 
 
-def _range_signal(h4_rows, h1_rows, m15_rows):
-    h4 = _h4_context(h4_rows)
+def _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows=None):
+    return _trend_signal_closed(_closed(h4_rows), _closed(h1_rows), _closed(m15_rows), _closed(d1_rows) if d1_rows else [])
+
+
+def _range_signal_closed(h4_closed_rows, h1_closed_rows, m15_closed_rows):
+    h4 = _h4_context_closed(h4_closed_rows)
     # Range entries are reserved for genuinely neutral H4 context.
     # A soft directional bias belongs to the trend/pullback model, not RANGE.
     if h4["regime"] != "NEUTRAL" or h4.get("bias") is not None:
         return None
 
-    h1 = _closed(h1_rows)
+    h1 = h1_closed_rows
     if len(h1) < 60:
         return None
 
-    r15 = _closed(m15_rows)
+    r15 = m15_closed_rows
     if len(r15) < 60:
         return None
 
     # H1 identifies the range level; M15 confirms the reaction at that level.
-    h1_reaction = _h1_range_reaction(h1)
+    h1_reaction = _h1_range_reaction_closed(h1)
     if not h1_reaction:
         return None
 
@@ -602,7 +632,7 @@ def _range_signal(h4_rows, h1_rows, m15_rows):
     if level is None:
         return None
 
-    trigger = _m15_trigger(
+    trigger = _m15_trigger_closed(
         r15,
         direction,
         h1_reaction["signal_time"],
@@ -623,6 +653,10 @@ def _range_signal(h4_rows, h1_rows, m15_rows):
     })
     return trigger
 
+
+
+def _range_signal(h4_rows, h1_rows, m15_rows):
+    return _range_signal_closed(_closed(h4_rows), _closed(h1_rows), _closed(m15_rows))
 
 
 def _confirmed_structure_swings(rows, side):
@@ -671,19 +705,17 @@ def _variant_c_allows(signal, closed_m15_rows):
         return True
     return not _m15_trend_structure_opposes(closed_m15_rows, signal["direction"])
 
-def find_latest_setup(h4_rows, h1_rows, m15_rows, d1_rows=None):
-    # New hierarchy:
-    # H4 context -> H1 setup -> M15 trigger -> next M15 open.
-    r15 = _closed(m15_rows)
-    if len(r15) < 120:
+def find_latest_setup_closed(h4_closed_rows, h1_closed_rows, m15_closed_rows, d1_closed_rows=None):
+    if len(m15_closed_rows) < 120:
         return None
-
-    trend = _trend_signal(h4_rows, h1_rows, m15_rows, d1_rows)
+    trend = _trend_signal_closed(h4_closed_rows, h1_closed_rows, m15_closed_rows, d1_closed_rows or [])
     if trend:
-        # Variant C: block counter-structure TREND entries, never RANGE entries.
-        return trend if _variant_c_allows(trend, r15) else None
+        return trend if _variant_c_allows(trend, m15_closed_rows) else None
+    return _range_signal_closed(h4_closed_rows, h1_closed_rows, m15_closed_rows)
 
-    return _range_signal(h4_rows, h1_rows, m15_rows)
+
+def find_latest_setup(h4_rows, h1_rows, m15_rows, d1_rows=None):
+    return find_latest_setup_closed(_closed(h4_rows), _closed(h1_rows), _closed(m15_rows), _closed(d1_rows) if d1_rows else [])
 
 
 def find_historical_setups(h4_rows, h1_rows, m15_rows, d1_rows=None):
@@ -703,13 +735,13 @@ def find_historical_setups(h4_rows, h1_rows, m15_rows, d1_rows=None):
         m15_prefix = r15[:i + 1]
 
         d1_at = _context_at(d1_rows, signal_time) if d1_rows else None
-        signal = _trend_signal(h4_at, h1_at, m15_prefix, d1_at)
+        signal = _trend_signal_closed(_closed(h4_at), _closed(h1_at), m15_prefix, _closed(d1_at) if d1_at else [])
         if signal is not None:
             # m15_prefix contains only candles closed by signal_time.
             if not _variant_c_allows(signal, m15_prefix):
                 continue
         else:
-            signal = _range_signal(h4_at, h1_at, m15_prefix)
+            signal = _range_signal_closed(_closed(h4_at), _closed(h1_at), m15_prefix)
 
         if signal is None:
             continue
@@ -723,7 +755,7 @@ def find_historical_setups(h4_rows, h1_rows, m15_rows, d1_rows=None):
     return out
 
 
-def choose_structural_sl(h1_rows, m15_rows, setup):
+def choose_structural_sl_from_closed(m15_closed_rows, setup):
     """
     Structural SL must sit behind a meaningful level, not a tiny micro-swing.
 
@@ -733,7 +765,7 @@ def choose_structural_sl(h1_rows, m15_rows, setup):
     """
     direction = setup["direction"]
     signal_time = setup["signal_time"]
-    m15 = [x for x in _closed(m15_rows) if x["time"] <= signal_time]
+    m15 = [x for x in m15_closed_rows if x["time"] <= signal_time]
     if len(m15) < 20:
         return None
 
@@ -806,13 +838,16 @@ def choose_structural_sl(h1_rows, m15_rows, setup):
     return min(candidates)
 
 
-def planned_trade(h1_rows, m15_rows, setup, entry_price, sl):
+def choose_structural_sl(h1_rows, m15_rows, setup):
+    return choose_structural_sl_from_closed(_closed(m15_rows), setup)
+
+
+def planned_trade_from_closed(m15_closed_rows, setup, entry_price, sl):
     if entry_price is None or sl is None:
         return None
 
     direction = setup["direction"]
-    r = _closed(m15_rows)
-    before = [x for x in r if x["time"] <= setup["signal_time"]]
+    before = [x for x in m15_closed_rows if x["time"] <= setup["signal_time"]]
     if len(before) < 10:
         return None
 
@@ -831,6 +866,10 @@ def planned_trade(h1_rows, m15_rows, setup, entry_price, sl):
         return None
 
     return {"target": target, "rr": reward / risk}
+
+
+def planned_trade(h1_rows, m15_rows, setup, entry_price, sl):
+    return planned_trade_from_closed(_closed(m15_rows), setup, entry_price, sl)
 
 
 def build_entry(setup, m15_rows):
