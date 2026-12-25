@@ -51,7 +51,7 @@ class LogicLooseningRegressionTests(unittest.TestCase):
         with patch.object(strategy, "_ema_state", return_value=(e9, e18, e9, e18, av)), \
              patch.object(strategy, "_trend_pullback_quality", return_value=True), \
              patch.object(strategy, "_m15_trend_consolidation_block", side_effect=AssertionError("duplicate veto called")), \
-             patch.object(strategy, "price_action", return_value={"ok": True, "signals": ["TEST"]}):
+             patch.object(strategy, "price_action", side_effect=lambda candle, prev, direction: {\n                 "ok": direction == "SHORT",\n                 "signals": ["TEST"] if direction == "SHORT" else [],\n             }):
             result = strategy._m15_trigger(rows, "SHORT", after_time=(119 * 900) - 3600,
                                            max_bars=6, trend_mode=True)
         self.assertIsNotNone(result)
