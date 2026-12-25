@@ -1,0 +1,47 @@
+name: Production BASELINE replay Nov 10-24 2026
+
+on:
+  push:
+    paths:
+      - "tools/production_baseline_nov10_24.py"
+      - ".github/workflows/production-baseline-nov10-24.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download existing November MEXC candle archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/nov-candles
+          gh api repos/m3080830-ops/btc-market-engine/actions/artifacts/15027483000/zip > /tmp/nov-candles.zip
+          unzip -oq /tmp/nov-candles.zip -d /tmp/nov-candles
+          mkdir -p backtest-output
+          for symbol in BTC ETH; do
+            for interval in Min1 Min15 Min60 Hour4 Day1; do
+              cp "/tmp/nov-candles/${symbol}_${interval}.csv" "backtest-output/${symbol}_USDT_${interval}.csv"
+            done
+          done
+          test -s backtest-output/BTC_USDT_Min1.csv
+          test -s backtest-output/ETH_USDT_Min1.csv
+      - name: Run unmodified production BASELINE
+        run: python tools/production_baseline_nov10_24.py 2>&1 | tee production-baseline-nov10-24.txt
+      - name: Upload report and trade journal
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-baseline-nov10-24-2026
+          path: |
+            backtest-output/production-baseline-nov10-24-2026/
+            production-baseline-nov10-24.txt
+          if-no-files-found: error
+          retention-days: 90
