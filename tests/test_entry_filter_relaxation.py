@@ -81,14 +81,14 @@ class EntryFilterRelaxationTests(unittest.TestCase):
         self.assertEqual(diagnostics["h1_neutral_reject"], 1)
         self.assertEqual(diagnostics["profile_conflicts"], 1)
 
-    def test_default_profile_remains_strict(self):
+    def test_legacy_existing_structure_gate_keeps_neutral_behavior(self):
         state = {
             "ok": False,
             "h1": self.neutral_h1_state,
             "m15": self.neutral_m15_state,
         }
         with patch.object(strategy, "_trend_swing_structure_allows", return_value=state):
-            self.assertFalse(
+            self.assertTrue(
                 strategy._trend_existing_structure_allows(self.signal, [], [])
             )
 
