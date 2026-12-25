@@ -116,22 +116,6 @@ def visible(rows, as_of: int, interval: str):
     return [row for row in rows if row["time"] < as_of and row["time"] + step <= as_of]
 
 
-def sl_input_rows(rows, as_of: int):
-    """Adapt choose_structural_sl's legacy _closed() convention without future data.
-
-    That function expects the final row to be an unfinished live candle and
-    drops it. Append a synthetic sentinel at as_of so the latest genuinely
-    closed M15 candle is retained. The sentinel is excluded by _closed().
-    """
-    base = [row for row in rows if row["time"] < as_of]
-    if not base:
-        return []
-    last = base[-1]
-    sentinel = dict(last)
-    sentinel["time"] = as_of
-    return base + [sentinel]
-
-
 def r_value(direction: str, entry: float, initial_sl: float, price: float) -> float:
     risk = abs(entry - initial_sl)
     if risk <= 0:
@@ -344,24 +328,10 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float = 0.
         # The production signal is an M15 close event. Do not replay a stale
         # signal in later M1 minutes.
         decisions += 1
-        # Historical strategy.py uses the legacy _closed(rows) convention:
-        # it drops the final row. Append a synthetic sentinel at decision time
-        # to each already-closed HTF prefix, so no unfinished/future candle is
-        # visible while the latest genuinely closed candle remains available.
-        def with_sentinel(rows, as_of):
-            if not rows:
-                return []
-            sentinel = dict(rows[-1])
-            sentinel["time"] = as_of
-            return list(rows) + [sentinel]
-
-        h4_input = with_sentinel(h4c, t)
-        h1_input = with_sentinel(h1c, t)
-        m15_input = with_sentinel(m15c, t)
-        d1_input = with_sentinel(d1c, t)
-        setup = strategy.find_latest_setup(
-            h4_input, h1_input, m15_input, d1_input
-        )
+        # visible() already returns only candles whose interval close <= t.
+        # Use the explicit closed-candle API: do not append synthetic rows and
+        # do not drop the last real closed candle a second time.
+        setup = strategy.find_latest_setup_closed(h4c, h1c, m15c, d1c)
         if not setup:
             continue
         signal_time = int(setup["signal_time"])
@@ -387,9 +357,7 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float = 0.
 
         # Historical BTC had no later-added 0.5% hard SL floor.
         # Its structural SL is calculated directly from the Nov-11 strategy.
-        initial_sl = strategy.choose_structural_sl(
-            h1_input, m15_input, setup
-        )
+        initial_sl = strategy.choose_structural_sl_from_closed(m15c, setup)
         if initial_sl is None:
             rejected["no_valid_structural_sl"] += 1
             continue
@@ -406,8 +374,8 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float = 0.
         # On the historical snapshot BTC did not have the 0.5% floor added
         # in December. Keep the structural stop unchanged.
         min_sl_pct = 0.0
-        plan = strategy.planned_trade(
-            h1_input, m15_input, setup, entry_price, initial_sl
+        plan = strategy.planned_trade_from_closed(
+            m15c, setup, entry_price, initial_sl
         )
         if not plan or float(plan.get("rr", 0.0)) < 1.0:
             rejected["no_structural_target_or_rr_below_1"] += 1
@@ -644,10 +612,10 @@ def main():
                 "find_latest_setup": "Exact historical strategy.py: TREND first, then RANGE fallback when no TREND signal; Variant C filter active.",
                 "timeframes": "H4 context, H1 setup/reaction confirmed only after full H1 close; trigger timer evaluates each newly closed M15 candle for up to 4 M15 bars; D1 EMA50 conflict filter.",
                 "entry": "H1 setup becomes eligible only after its full H1 close. Trigger is evaluated on the newest completed M15 candle only, for up to four M15 bars after H1 close; entry at next M1 open. No stale earlier M15 trigger is replayed.",
-                "sl": "Historical choose_structural_sl() only; no December 0.5% BTC hard floor.",
+                "sl": "Historical structural SL calculation, using only M15 candles closed by the signal time; no December 0.5% BTC hard floor.",
                 "minimum_rr": "Historical MIN_RR=1.0; planned structural target is eligibility only, no TP order.",
                 "management": "Historical main.py: at +0.5R protect -0.5R; confirmed M1 swing trailing from +0.7R; 2-left/2-right; SL only tightens.",
-                "closed_candles": "Each decision sees only H4/H1/M15/D1 candles whose interval close <= decision timestamp; historical _closed() convention is preserved with synthetic sentinels.",
+                "closed_candles": "The replay supplies only H4/H1/M15/D1 candles whose interval close <= decision timestamp to explicit closed-candle strategy APIs. No synthetic sentinel rows are created; each confirmed candle is consumed once.",
                 "execution_replay": "M1 chronological replay; entry at M1 open; stop evaluated before same-bar trailing update; gap-through stop uses worse M1 open; no replacement entry on a bar occupied by a position.",
                 "costs": "Taker 0.08% each side and modeled slippage 5 bps each side, matching the prior four-period comparison assumptions.",
                 "important_difference": "No December 2026 0.5% BTC minimum stop-distance rule is applied; BTC stop is the historical structural stop.",
