@@ -136,9 +136,9 @@ jobs:
           # same diagnostics dict used by continuation diagnostics.
           diag_line = '  continuation_diag=mod.new_continuation_diagnostics() if hasattr(mod,"new_continuation_diagnostics") else None'
           diag_patch = diag_line + '''
-          if continuation_diag is not None and hasattr(mod,"new_existing_diagnostics"):
-           for key, value in mod.new_existing_diagnostics().items():
-            continuation_diag.setdefault(key, value)
+  if continuation_diag is not None and hasattr(mod,"new_existing_diagnostics"):
+   for key, value in mod.new_existing_diagnostics().items():
+    continuation_diag.setdefault(key, value)
 '''
           if diag_line not in s:
               raise SystemExit("Could not locate diagnostics initialization in replay harness")
