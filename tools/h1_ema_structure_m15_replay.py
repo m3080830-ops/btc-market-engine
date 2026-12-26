@@ -84,20 +84,30 @@ def m15_quality_ok(rows,direction):
     return True,"passed"
 class Gate:
     def __init__(self,base):
-        self.base=base;self.counts={"base_candidates":0,"h1_pass":0,"m15_pass":0,"both_pass":0,"rejected_h1":0,"rejected_m15":0,"reasons":{}}
+        self.base=base
+        self.counts={"h1_decisions":0,"base_candidates":0,"h1_pass":0,"m15_pass":0,"both_pass":0,"rejected_h1":0,"rejected_m15":0,"reasons":{}}
     def __getattr__(self,n):return getattr(self.base,n)
     def find_latest_setup(self,h4,h1,m15,d1=None,as_of_ts=None,**kw):
+        # The requested entry is evaluated only once per completed H1.
+        if as_of_ts is None or int(as_of_ts)%3600!=0:return None
+        self.counts["h1_decisions"]+=1
+        h1_closed=[x for x in h1 if int(x["time"])+3600<=int(as_of_ts)]
+        m15_closed=[x for x in m15 if int(x["time"])+900<=int(as_of_ts)]
+        if len(m15_closed)<24 or len(h1_closed)<25:
+            self.counts["rejected_h1"]+=1;self._reason("insufficient_closed_history");return None
+        # The last four fully closed M15 bars must be precisely the H1 under test.
+        quartet=m15_closed[-4:]
+        if len(quartet)!=4 or quartet[0]["time"]+3600!=as_of_ts or quartet[-1]["time"]+900!=as_of_ts:
+            self.counts["rejected_m15"]+=1;self._reason("m15_quartet_not_aligned_to_h1");return None
         setup=self.base.find_latest_setup(h4,h1,m15,d1,as_of_ts=as_of_ts,**kw)
         if not setup:return None
         self.counts["base_candidates"]+=1
-        if as_of_ts is None or int(as_of_ts)%3600!=0:
-            self.counts["rejected_h1"]+=1;self._reason("not_h1_close");return None
         direction=str(setup.get("direction","")).upper()
-        ok,reason=h1_structure_ok(h1,direction)
+        ok,reason=h1_structure_ok(h1_closed,direction)
         if not ok:
             self.counts["rejected_h1"]+=1;self._reason(reason);return None
         self.counts["h1_pass"]+=1
-        ok,reason=m15_quality_ok(m15,direction)
+        ok,reason=m15_quality_ok(m15_closed,direction)
         if not ok:
             self.counts["rejected_m15"]+=1;self._reason(reason);return None
         self.counts["m15_pass"]+=1;self.counts["both_pass"]+=1
