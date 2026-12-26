@@ -30,10 +30,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/archive /tmp/btc-input
-          curl --fail --location --retry 3 \\
-            -H "Authorization: Bearer $GH_TOKEN" \\
-            -H "Accept: application/vnd.github+json" \\
-            "https://api.github.com/repos/m3080830-ops/btc-market-engine/actions/artifacts/16731162068/zip" \\
+          curl --fail --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/m3080830-ops/btc-market-engine/actions/artifacts/16731162068/zip" \
             -o /tmp/btc-replay-artifact.zip
           unzip -q /tmp/btc-replay-artifact.zip -d /tmp/archive
           for tf in Min1 Min15 Min60 Hour4 Day1; do
