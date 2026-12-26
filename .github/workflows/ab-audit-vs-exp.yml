@@ -71,8 +71,16 @@ jobs:
             cp /tmp/strategy_corrected_source.py "$root/backtest-input/strategy_corrected_source.py"
 
             # Use one common replay harness from EXP for both strategy revisions.
-            cp /tmp/exp/tools/trend_only_m1_replay.py "$root/tools/trend_only_m1_replay.py"
-            cp /tmp/exp/tools/full_week_m1_production_backtest.py "$root/tools/full_week_m1_production_backtest.py"
+            # Copy the shared harness from a neutral temp directory so the EXP
+            # iteration never tries to copy a file onto itself.
+            if [ ! -f /tmp/common-replay-harness-ready ]; then
+              mkdir -p /tmp/common-replay-harness
+              cp /tmp/exp/tools/trend_only_m1_replay.py /tmp/common-replay-harness/
+              cp /tmp/exp/tools/full_week_m1_production_backtest.py /tmp/common-replay-harness/
+              touch /tmp/common-replay-harness-ready
+            fi
+            cp /tmp/common-replay-harness/trend_only_m1_replay.py "$root/tools/trend_only_m1_replay.py"
+            cp /tmp/common-replay-harness/full_week_m1_production_backtest.py "$root/tools/full_week_m1_production_backtest.py"
 
             # Restrict the existing chronological harness to BTC and the archived
             # 7–14 Dec 2026 window. No source file in either commit is modified.
