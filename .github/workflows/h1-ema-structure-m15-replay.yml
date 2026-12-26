@@ -1,0 +1,63 @@
+name: BTC H1 EMA9/18 structure + M15 quality replay
+
+on:
+  push:
+    branches:
+      - exp/h1-ema-structure-m15-filter
+    paths:
+      - "tools/h1_ema_structure_m15_replay.py"
+      - ".github/workflows/h1-ema-structure-m15-replay.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout isolated experiment branch
+        uses: actions/checkout@v4
+        with:
+          ref: exp/h1-ema-structure-m15-filter
+          fetch-depth: 1
+
+      - name: Download archived BTC candles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/archive /tmp/btc-input
+          curl --fail --location --retry 3 \\
+            -H "Authorization: Bearer $GH_TOKEN" \\
+            -H "Accept: application/vnd.github+json" \\
+            "https://api.github.com/repos/m3080830-ops/btc-market-engine/actions/artifacts/16731162068/zip" \\
+            -o /tmp/btc-replay-artifact.zip
+          unzip -q /tmp/btc-replay-artifact.zip -d /tmp/archive
+          for tf in Min1 Min15 Min60 Hour4 Day1; do
+            src="$(find /tmp/archive -type f -path "*/BTC_USDT_${tf}.csv" -print -quit)"
+            test -n "$src" || { echo "MISSING BTC_USDT_${tf}.csv"; exit 2; }
+            cp "$src" "/tmp/btc-input/BTC_USDT_${tf}.csv"
+          done
+
+      - name: Install replay dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+
+      - name: Validate and run chronological BTC replay
+        run: |
+          set -euo pipefail
+          python -m py_compile strategy.py tools/full_week_m1_production_backtest.py tools/h1_ema_structure_m15_replay.py
+          python tools/h1_ema_structure_m15_replay.py --data /tmp/btc-input --out h1-structure-report
+
+      - name: Upload replay report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: btc-h1-ema-structure-m15-replay
+          path: h1-structure-report/
+          if-no-files-found: warn
+          retention-days: 90
