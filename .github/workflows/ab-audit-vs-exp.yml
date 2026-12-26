@@ -1,0 +1,209 @@
+name: BTC A/B replay — AUDIT vs EXP
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout EXP workflow branch
+        uses: actions/checkout@v4
+        with:
+          ref: exp/logic-loosening-test
+          fetch-depth: 0
+
+      - name: Prepare exact strategy revisions
+        env:
+          AUDIT_SHA: db2a18d6802f1f26f38a000289bc6d3880590f8c
+          EXP_SHA: d6044f22c94de299c7e9e67a3d5e351158459df0
+          BASELINE_SHA: 99f5bc95add54facf61d9f5fbe33bfb44d39ec99
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "$AUDIT_SHA" "$EXP_SHA" "$BASELINE_SHA"
+          git worktree add --detach /tmp/audit "$AUDIT_SHA"
+          git worktree add --detach /tmp/exp "$EXP_SHA"
+          git show "$BASELINE_SHA:strategy.py" > /tmp/strategy_corrected_source.py
+          test -s /tmp/strategy_corrected_source.py
+
+      - name: Download and validate archived BTC candles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/archive
+          curl --fail --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/m3080830-ops/btc-market-engine/actions/artifacts/16731162068/zip" \
+            -o /tmp/btc-replay-artifact.zip
+          unzip -q /tmp/btc-replay-artifact.zip -d /tmp/archive
+          mkdir -p /tmp/btc-input
+          for tf in Min1 Min15 Min60 Hour4 Day1; do
+            src="$(find /tmp/archive -type f -path "*/BTC_USDT_${tf}.csv" -print -quit)"
+            test -n "$src" || { echo "MISSING_REQUIRED_INPUT: BTC_USDT_${tf}.csv"; exit 2; }
+            cp "$src" "/tmp/btc-input/BTC_USDT_${tf}.csv"
+            test -s "/tmp/btc-input/BTC_USDT_${tf}.csv"
+          done
+          echo "BTC_INPUT_MANIFEST"
+          for f in /tmp/btc-input/*.csv; do
+            printf '%s rows=' "$(basename "$f")"
+            awk 'END {print NR-1}' "$f"
+          done
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+
+      - name: Run identical BTC-only replay on AUDIT and EXP
+        run: |
+          set -euo pipefail
+          for variant in audit exp; do
+            root="/tmp/$variant"
+            mkdir -p "$root/backtest-input/december" "$root/backtest-output"
+            cp /tmp/btc-input/*.csv "$root/backtest-input/december/"
+            cp /tmp/strategy_corrected_source.py "$root/backtest-input/strategy_corrected_source.py"
+
+            # Use one common replay harness from EXP for both strategy revisions.
+            cp /tmp/exp/tools/trend_only_m1_replay.py "$root/tools/trend_only_m1_replay.py"
+            cp /tmp/exp/tools/full_week_m1_production_backtest.py "$root/tools/full_week_m1_production_backtest.py"
+
+            # Restrict the existing chronological harness to BTC and the archived
+            # 7–14 Dec 2026 window. No source file in either commit is modified.
+            python - "$root" <<'PY'
+          import pathlib, re, sys
+          root = pathlib.Path(sys.argv[1])
+          runner = root / "tools/full_week_m1_production_backtest.py"
+          s = runner.read_text()
+          s, n = re.subn(r'SYMBOLS = \("BTC_USDT",\s*"ETH_USDT"\)', 'SYMBOLS = ("BTC_USDT",)', s, count=1)
+          if n != 1:
+              raise SystemExit("Could not safely restrict replay runner to BTC-only")
+          runner.write_text(s)
+          replay = root / "tools/trend_only_m1_replay.py"
+          s = replay.read_text()
+          replacement = '''PERIODS={
+           "december":{
+            "start":"2026-12-07T07:45:00+00:00","end":"2026-12-14T07:45:00+00:00",
+            "data":"backtest-input/december",
+           },
+          }'''
+          s, n = re.subn(r'PERIODS=\{.*?\n\}', replacement, s, count=1, flags=re.S)
+          if n != 1:
+              raise SystemExit("Could not safely restrict replay period to archived December data")
+          replay.write_text(s)
+          PY
+            (
+              cd "$root"
+              python -m py_compile strategy.py tools/full_week_m1_production_backtest.py tools/trend_only_m1_replay.py
+              python tools/trend_only_m1_replay.py > "backtest-output/replay-console.txt" 2>&1
+            )
+            test -s "$root/backtest-output/trend_only_validation/comparison.json"
+          done
+
+      - name: Build direct AUDIT vs EXP report
+        run: |
+          set -euo pipefail
+          mkdir -p ab-report
+          python - <<'PY'
+          import csv, json, pathlib
+          roots = {"AUDIT": pathlib.Path("/tmp/audit"), "EXP": pathlib.Path("/tmp/exp")}
+          outputs = {}
+          trade_rows = {}
+          for name, root in roots.items():
+              out = json.loads((root / "backtest-output/trend_only_validation/comparison.json").read_text())
+              period = out["periods"]["december"]["trend_only"]
+              outputs[name] = {
+                  "entries": period.get("entries"),
+                  "closed_entries": period.get("closed_entries"),
+                  "open_at_end": period.get("open_at_end"),
+                  "summary": period.get("combined", {}),
+                  "by_setup_class": period.get("by_setup_class", {}),
+                  "filter_diagnostics": period.get("filter_diagnostics", {}),
+                  "filter_rejection_reasons": period.get("filter_rejection_reasons", {}),
+                  "data_manifest": out.get("data_manifest", {}).get("december", {}),
+                  "shared_rules": out.get("shared_rules", {}),
+              }
+              path = root / "backtest-output/trend_only_validation/december_trend_only_trades.csv"
+              rows = list(csv.DictReader(path.open())) if path.exists() else []
+              trade_rows[name] = rows
+          def key(r):
+              return (r.get("symbol"), r.get("entry_time_utc"), r.get("direction"), r.get("setup_model"))
+          a = {key(r): r for r in trade_rows["AUDIT"]}
+          e = {key(r): r for r in trade_rows["EXP"]}
+          additional = sorted(e.keys() - a.keys())
+          missing = sorted(a.keys() - e.keys())
+          report = {
+              "status": "COMPLETED",
+              "scope": "BTC-only; 2026-12-07 07:45 UTC to 2026-12-14 07:45 UTC",
+              "commits": {
+                  "AUDIT": "db2a18d6802f1f26f38a000289bc6d3880590f8c",
+                  "EXP": "d6044f22c94de299c7e9e67a3d5e351158459df0",
+                  "common_replay_harness": "EXP tools/trend_only_m1_replay.py + tools/full_week_m1_production_backtest.py"
+              },
+              "variants": outputs,
+              "trade_identity_comparison": {
+                  "audit_closed_trades": len(a),
+                  "exp_closed_trades": len(e),
+                  "matched": len(a.keys() & e.keys()),
+                  "additional_exp": len(additional),
+                  "not_reproduced_by_exp": len(missing),
+                  "additional_exp_entries": [
+                      {"symbol": k[0], "entry_time_utc": k[1], "direction": k[2], "setup_model": k[3],
+                       "net_R_est": e[k].get("net_R_est"), "gross_R": e[k].get("gross_R"),
+                       "max_R": e[k].get("max_R"), "min_R": e[k].get("min_R")}
+                      for k in additional
+                  ],
+              },
+              "limitations": [
+                  "Candidate diagnostics are reported only where the existing replay harness emits them.",
+                  "RANGE is disabled by the TREND-only strategy selectors; any range count is reported from emitted classifications, not inferred.",
+                  "Open positions at period end are reported separately and excluded from closed-trade statistics."
+              ]
+          }
+          pathlib.Path("ab-report/comparison.json").write_text(json.dumps(report, indent=2))
+          with pathlib.Path("ab-report/trades.csv").open("w", newline="") as f:
+              fields = ["variant","symbol","entry_time_utc","direction","setup_model","gross_R","net_R_est","max_R","min_R","exit_time_utc","exit_reason"]
+              w = csv.DictWriter(f, fieldnames=fields); w.writeheader()
+              for name, rows in trade_rows.items():
+                  for r in rows:
+                      w.writerow({"variant": name, **{k:r.get(k) for k in fields if k != "variant"}})
+          lines = [
+              "# BTC A/B replay — AUDIT vs EXP",
+              "",
+              f"Status: {report['status']}",
+              "",
+              "| Metric | AUDIT | EXP |",
+              "|---|---:|---:|",
+          ]
+          for label, keyname in [
+              ("Closed trades","trades_closed"),("Win rate (%)","win_rate_net_pct"),
+              ("Expectancy (net R/trade)","average_net_R_per_trade"),
+              ("Profit factor (gross)","profit_factor_gross"),
+              ("Max drawdown (net R)","max_drawdown_net_R"),
+              ("Net R","net_R_est"),
+          ]:
+              lines.append(f"| {label} | {outputs['AUDIT']['summary'].get(keyname, 'N/A')} | {outputs['EXP']['summary'].get(keyname, 'N/A')} |")
+          lines += ["", f"Additional closed EXP entries: {len(additional)}", "",
+                    "See comparison.json for manifests, filter diagnostics, MAE/MFE proxies (min_R/max_R), and trade identity details."]
+          pathlib.Path("ab-report/comparison.md").write_text("\n".join(lines) + "\n")
+          PY
+          cp /tmp/audit/backtest-output/replay-console.txt ab-report/audit-console.txt
+          cp /tmp/exp/backtest-output/replay-console.txt ab-report/exp-console.txt
+
+      - name: Upload A/B report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: btc-audit-vs-exp-replay
+          path: |
+            ab-report/
+            /tmp/audit/backtest-output/trend_only_validation/
+            /tmp/exp/backtest-output/trend_only_validation/
+          if-no-files-found: warn
+          retention-days: 90
