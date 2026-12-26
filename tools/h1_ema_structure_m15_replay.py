@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only BTC replay: EXP baseline vs H1 EMA9/18 structure + M15 quality gate."""
+"""Read-only BTC replay: EXP baseline vs H1 EMA9/18 structure + M15 quality gate. No production changes."""
 from __future__ import annotations
 import argparse, csv, importlib.util, json, os, statistics, sys
 from datetime import datetime, timezone
