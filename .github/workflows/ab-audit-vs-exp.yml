@@ -36,24 +36,40 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p /tmp/archive
+          mkdir -p /tmp/archive-dec /tmp/archive-nov /tmp/btc-input/december /tmp/btc-input/november
+          # December archive: BTC_USDT_* filenames.
           curl --fail --location --retry 3 \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/m3080830-ops/btc-market-engine/actions/artifacts/16731162068/zip" \
-            -o /tmp/btc-replay-artifact.zip
-          unzip -q /tmp/btc-replay-artifact.zip -d /tmp/archive
-          mkdir -p /tmp/btc-input
+            -o /tmp/btc-december-artifact.zip
+          unzip -q /tmp/btc-december-artifact.zip -d /tmp/archive-dec
           for tf in Min1 Min15 Min60 Hour4 Day1; do
-            src="$(find /tmp/archive -type f -path "*/BTC_USDT_${tf}.csv" -print -quit)"
-            test -n "$src" || { echo "MISSING_REQUIRED_INPUT: BTC_USDT_${tf}.csv"; exit 2; }
-            cp "$src" "/tmp/btc-input/BTC_USDT_${tf}.csv"
-            test -s "/tmp/btc-input/BTC_USDT_${tf}.csv"
+            src="$(find /tmp/archive-dec -type f -path "*/BTC_USDT_${tf}.csv" -print -quit)"
+            test -n "$src" || { echo "MISSING_DECEMBER_INPUT: BTC_USDT_${tf}.csv"; exit 2; }
+            cp "$src" "/tmp/btc-input/december/BTC_USDT_${tf}.csv"
+            test -s "/tmp/btc-input/december/BTC_USDT_${tf}.csv"
+          done
+
+          # November archive: BTC_* filenames; normalize names for the same harness.
+          curl --fail --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/m3080830-ops/btc-market-engine/actions/artifacts/15027483000/zip" \
+            -o /tmp/btc-november-artifact.zip
+          unzip -q /tmp/btc-november-artifact.zip -d /tmp/archive-nov
+          for tf in Min1 Min15 Min60 Hour4 Day1; do
+            src="$(find /tmp/archive-nov -type f -name "BTC_${tf}.csv" -print -quit)"
+            test -n "$src" || { echo "MISSING_NOVEMBER_INPUT: BTC_${tf}.csv"; exit 2; }
+            cp "$src" "/tmp/btc-input/november/BTC_USDT_${tf}.csv"
+            test -s "/tmp/btc-input/november/BTC_USDT_${tf}.csv"
           done
           echo "BTC_INPUT_MANIFEST"
-          for f in /tmp/btc-input/*.csv; do
-            printf '%s rows=' "$(basename "$f")"
-            awk 'END {print NR-1}' "$f"
+          for period in november december; do
+            for f in /tmp/btc-input/"$period"/*.csv; do
+              printf '%s/%s rows=' "$period" "$(basename "$f")"
+              awk 'END {print NR-1}' "$f"
+            done
           done
 
       - name: Install dependencies
@@ -66,8 +82,9 @@ jobs:
           set -euo pipefail
           for variant in audit exp; do
             root="/tmp/$variant"
-            mkdir -p "$root/backtest-input/december" "$root/backtest-output"
-            cp /tmp/btc-input/*.csv "$root/backtest-input/december/"
+            mkdir -p "$root/backtest-input/november" "$root/backtest-input/december" "$root/backtest-output"
+            cp /tmp/btc-input/november/*.csv "$root/backtest-input/november/"
+            cp /tmp/btc-input/december/*.csv "$root/backtest-input/december/"
             cp /tmp/strategy_corrected_source.py "$root/backtest-input/strategy_corrected_source.py"
 
             # Use one common replay harness from EXP for both strategy revisions.
@@ -96,6 +113,10 @@ jobs:
           replay = root / "tools/trend_only_m1_replay.py"
           s = replay.read_text()
           replacement = '''PERIODS={
+           "november":{
+            "start":"2026-11-10T00:00:00+00:00","end":"2026-11-25T00:00:00+00:00",
+            "data":"backtest-input/november",
+           },
            "december":{
             "start":"2026-12-07T07:45:00+00:00","end":"2026-12-14T07:45:00+00:00",
             "data":"backtest-input/december",
@@ -121,85 +142,110 @@ jobs:
           python - <<'PY'
           import csv, json, pathlib
           roots = {"AUDIT": pathlib.Path("/tmp/audit"), "EXP": pathlib.Path("/tmp/exp")}
+          period_names = ("november", "december")
           outputs = {}
           trade_rows = {}
+          def trade_key(r):
+              return (r.get("symbol"), r.get("entry_time_utc"), r.get("direction"), r.get("setup_model"))
+          comparisons = {}
           for name, root in roots.items():
               out = json.loads((root / "backtest-output/trend_only_validation/comparison.json").read_text())
-              period = out["periods"]["december"]["trend_only"]
-              outputs[name] = {
-                  "entries": period.get("entries"),
-                  "closed_entries": period.get("closed_entries"),
-                  "open_at_end": period.get("open_at_end"),
-                  "summary": period.get("combined", {}),
-                  "by_setup_class": period.get("by_setup_class", {}),
-                  "filter_diagnostics": period.get("filter_diagnostics", {}),
-                  "filter_rejection_reasons": period.get("filter_rejection_reasons", {}),
-                  "data_manifest": out.get("data_manifest", {}).get("december", {}),
-                  "shared_rules": out.get("shared_rules", {}),
-              }
-              path = root / "backtest-output/trend_only_validation/december_trend_only_trades.csv"
-              rows = list(csv.DictReader(path.open())) if path.exists() else []
-              trade_rows[name] = rows
-          def key(r):
-              return (r.get("symbol"), r.get("entry_time_utc"), r.get("direction"), r.get("setup_model"))
-          a = {key(r): r for r in trade_rows["AUDIT"]}
-          e = {key(r): r for r in trade_rows["EXP"]}
-          additional = sorted(e.keys() - a.keys())
-          missing = sorted(a.keys() - e.keys())
-          report = {
-              "status": "COMPLETED",
-              "scope": "BTC-only; 2026-12-07 07:45 UTC to 2026-12-14 07:45 UTC",
-              "commits": {
-                  "AUDIT": "db2a18d6802f1f26f38a000289bc6d3880590f8c",
-                  "EXP": "d6044f22c94de299c7e9e67a3d5e351158459df0",
-                  "common_replay_harness": "EXP tools/trend_only_m1_replay.py + tools/full_week_m1_production_backtest.py"
-              },
-              "variants": outputs,
-              "trade_identity_comparison": {
-                  "audit_closed_trades": len(a),
-                  "exp_closed_trades": len(e),
+              outputs[name] = {"periods": {}, "combined_both_periods": out.get("combined_both_periods", {})}
+              trade_rows[name] = {}
+              for period_name in period_names:
+                  period = out["periods"][period_name]["trend_only"]
+                  outputs[name]["periods"][period_name] = {
+                      "entries": period.get("entries"),
+                      "closed_entries": period.get("closed_entries"),
+                      "open_at_end": period.get("open_at_end"),
+                      "summary": period.get("combined", {}),
+                      "by_setup_class": period.get("by_setup_class", {}),
+                      "filter_diagnostics": period.get("filter_diagnostics", {}),
+                      "filter_rejection_reasons": period.get("filter_rejection_reasons", {}),
+                      "data_manifest": out.get("data_manifest", {}).get(period_name, {}),
+                      "shared_rules": out.get("shared_rules", {}),
+                  }
+                  path = root / f"backtest-output/trend_only_validation/{period_name}_trend_only_trades.csv"
+                  rows = list(csv.DictReader(path.open())) if path.exists() else []
+                  trade_rows[name][period_name] = rows
+          for period_name in period_names:
+              a = {trade_key(r): r for r in trade_rows["AUDIT"][period_name]}
+              e = {trade_key(r): r for r in trade_rows["EXP"][period_name]}
+              additional = sorted(e.keys() - a.keys())
+              missing = sorted(a.keys() - e.keys())
+              comparisons[period_name] = {
+                  "audit_closed_trades": len(a), "exp_closed_trades": len(e),
                   "matched": len(a.keys() & e.keys()),
-                  "additional_exp": len(additional),
-                  "not_reproduced_by_exp": len(missing),
+                  "additional_exp": len(additional), "not_reproduced_by_exp": len(missing),
                   "additional_exp_entries": [
                       {"symbol": k[0], "entry_time_utc": k[1], "direction": k[2], "setup_model": k[3],
                        "net_R_est": e[k].get("net_R_est"), "gross_R": e[k].get("gross_R"),
                        "max_R": e[k].get("max_R"), "min_R": e[k].get("min_R")}
                       for k in additional
                   ],
+              }
+          combined_rows = {name: sum((trade_rows[name][p] for p in period_names), []) for name in roots}
+          a_all = {trade_key(r): r for r in combined_rows["AUDIT"]}
+          e_all = {trade_key(r): r for r in combined_rows["EXP"]}
+          report = {
+              "status": "COMPLETED",
+              "scope": {
+                  "symbol": "BTC only",
+                  "periods_utc": {
+                      "november": "2026-11-10 00:00:00 to 2026-11-25 00:00:00 (end exclusive; covers Nov 10-24)",
+                      "december": "2026-12-07 07:45:00 to 2026-12-14 07:45:00 (end exclusive)"
+                  }
+              },
+              "commits": {
+                  "AUDIT": "db2a18d6802f1f26f38a000289bc6d3880590f8c",
+                  "EXP": "d6044f22c94de299c7e9e67a3d5e351158459df0",
+                  "common_replay_harness": "EXP tools/trend_only_m1_replay.py + tools/full_week_m1_production_backtest.py"
+              },
+              "variants": outputs,
+              "trade_identity_comparison_by_period": comparisons,
+              "trade_identity_comparison_combined": {
+                  "audit_closed_trades": len(a_all), "exp_closed_trades": len(e_all),
+                  "matched": len(a_all.keys() & e_all.keys()),
+                  "additional_exp": len(e_all.keys() - a_all.keys()),
+                  "not_reproduced_by_exp": len(a_all.keys() - e_all.keys())
               },
               "limitations": [
                   "Candidate diagnostics are reported only where the existing replay harness emits them.",
-                  "RANGE is disabled by the TREND-only strategy selectors; any range count is reported from emitted classifications, not inferred.",
-                  "Open positions at period end are reported separately and excluded from closed-trade statistics."
+                  "RANGE is disabled by the TREND-only strategy selectors; range counts are not inferred.",
+                  "Open positions at each period end are reported separately and excluded from closed-trade statistics.",
+                  "MAE/MFE are represented by the harness min_R/max_R fields; their sign/orientation should be checked against raw trade rows."
               ]
           }
           pathlib.Path("ab-report/comparison.json").write_text(json.dumps(report, indent=2))
           with pathlib.Path("ab-report/trades.csv").open("w", newline="") as f:
-              fields = ["variant","symbol","entry_time_utc","direction","setup_model","gross_R","net_R_est","max_R","min_R","exit_time_utc","exit_reason"]
+              fields = ["period","variant","symbol","entry_time_utc","direction","setup_model","gross_R","net_R_est","max_R","min_R","exit_time_utc","exit_reason"]
               w = csv.DictWriter(f, fieldnames=fields); w.writeheader()
-              for name, rows in trade_rows.items():
-                  for r in rows:
-                      w.writerow({"variant": name, **{k:r.get(k) for k in fields if k != "variant"}})
-          lines = [
-              "# BTC A/B replay — AUDIT vs EXP",
-              "",
-              f"Status: {report['status']}",
-              "",
-              "| Metric | AUDIT | EXP |",
-              "|---|---:|---:|",
-          ]
-          for label, keyname in [
+              for name in roots:
+                  for period_name in period_names:
+                      for r in trade_rows[name][period_name]:
+                          w.writerow({"period": period_name, "variant": name, **{k:r.get(k) for k in fields if k not in ("period","variant")}})
+          metric_keys = [
               ("Closed trades","trades_closed"),("Win rate (%)","win_rate_net_pct"),
               ("Expectancy (net R/trade)","average_net_R_per_trade"),
               ("Profit factor (gross)","profit_factor_gross"),
-              ("Max drawdown (net R)","max_drawdown_net_R"),
-              ("Net R","net_R_est"),
-          ]:
-              lines.append(f"| {label} | {outputs['AUDIT']['summary'].get(keyname, 'N/A')} | {outputs['EXP']['summary'].get(keyname, 'N/A')} |")
-          lines += ["", f"Additional closed EXP entries: {len(additional)}", "",
-                    "See comparison.json for manifests, filter diagnostics, MAE/MFE proxies (min_R/max_R), and trade identity details."]
-          pathlib.Path("ab-report/comparison.md").write_text("\n".join(lines) + "\n")
+              ("Max drawdown (net R)","max_drawdown_net_R"),("Net R","net_R_est")
+          ]
+          lines = ["# BTC A/B replay — AUDIT vs EXP", "", "Status: COMPLETED", ""]
+          for period_name in period_names:
+              lines += [f"## {period_name.title()}", "", "| Metric | AUDIT | EXP |", "|---|---:|---:|"]
+              for label, keyname in metric_keys:
+                  aa = outputs["AUDIT"]["periods"][period_name]["summary"].get(keyname, "N/A")
+                  ee = outputs["EXP"]["periods"][period_name]["summary"].get(keyname, "N/A")
+                  lines.append(f"| {label} | {aa} | {ee} |")
+              lines += ["", f"Additional closed EXP entries: {comparisons[period_name]['additional_exp']}", ""]
+          lines += ["## Combined trade identity", "",
+                    f"- AUDIT closed trades: {len(a_all)}",
+                    f"- EXP closed trades: {len(e_all)}",
+                    f"- Matched: {len(a_all.keys() & e_all.keys())}",
+                    f"- Additional EXP: {len(e_all.keys() - a_all.keys())}",
+                    f"- Not reproduced by EXP: {len(a_all.keys() - e_all.keys())}", "",
+                    "See comparison.json for data manifests, filter diagnostics, and combined summaries."]
+          pathlib.Path("ab-report/comparison.md").write_text("\\n".join(lines) + "\\n")
           PY
           cp /tmp/audit/backtest-output/replay-console.txt ab-report/audit-console.txt
           cp /tmp/exp/backtest-output/replay-console.txt ab-report/exp-console.txt
