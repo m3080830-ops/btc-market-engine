@@ -130,7 +130,11 @@ jobs:
             (
               cd "$root"
               python -m py_compile strategy.py tools/full_week_m1_production_backtest.py tools/trend_only_m1_replay.py
-              python tools/trend_only_m1_replay.py > "backtest-output/replay-console.txt" 2>&1
+              if ! python tools/trend_only_m1_replay.py > "backtest-output/replay-console.txt" 2>&1; then
+                echo "REPLAY_FAILED variant=$variant; tail of captured console:"
+                tail -n 250 "backtest-output/replay-console.txt" || true
+                exit 1
+              fi
             )
             test -s "$root/backtest-output/trend_only_validation/comparison.json"
           done
@@ -257,6 +261,8 @@ jobs:
           name: btc-audit-vs-exp-replay
           path: |
             ab-report/
+            /tmp/audit/backtest-output/replay-console.txt
+            /tmp/exp/backtest-output/replay-console.txt
             /tmp/audit/backtest-output/trend_only_validation/
             /tmp/exp/backtest-output/trend_only_validation/
           if-no-files-found: warn
