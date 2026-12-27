@@ -39,8 +39,8 @@ def pattern_fixture(direction="SHORT", slope_valid=True):
         )
     short_rows = prefix_rows + pattern_rows
 
-    ema9_short = [101.0] * 17
-    ema18_short = [100.0] * 17
+    ema9_short = [101.0] * len(prefix_rows) + [101.0] * len(pattern_rows)
+    ema18_short = [100.0] * len(prefix_rows) + [100.0] * len(pattern_rows)
     if slope_valid:
         ema9_short[-1] = 100.9
         ema18_short[-1] = 99.9
