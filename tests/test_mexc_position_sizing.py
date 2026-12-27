@@ -191,6 +191,37 @@ class FuturesPreflightTests(unittest.TestCase):
         client._request.assert_not_called()
 
 
+class StrategyModelGateTests(unittest.TestCase):
+    def test_adapter_rejects_missing_or_legacy_strategy_model_before_execution(self):
+        for model in (None, "TREND_ONLY_LEGACY"):
+            client = object.__new__(MexcFuturesLive)
+            client.enabled = True
+            client.symbol = "BTC_USDT"
+            client._log = Mock()
+            setup = {
+                "symbol": "BTC_USDT",
+                "signal_time": 1_794_178_140,
+                "direction": "LONG",
+            }
+            if model is not None:
+                setup["model"] = model
+            result = client.maybe_open(
+                setup,
+                {"time": 1_794_178_200, "price": 75000.0},
+                74625.0,
+                1.0,
+                75000.0,
+                1_794_178_230,
+                planned_target=75375.0,
+            )
+            self.assertFalse(result)
+            client._log.assert_called_once()
+            self.assertEqual(
+                client._log.call_args.kwargs["reason"],
+                "unsupported_strategy_model",
+            )
+
+
 class M1LiveEntryFreshnessTests(unittest.TestCase):
     def test_only_current_m1_candle_is_eligible(self):
         now = 1_794_178_205
