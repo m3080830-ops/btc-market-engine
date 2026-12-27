@@ -1,14 +1,20 @@
 import unittest
 from unittest.mock import Mock
 
+import strategy
+
 from mexc_futures_live import (
     MexcLiveError, MexcFuturesLive, calculate_position_sizing,
     build_market_open_payload,
-    is_current_m1_entry_candle,
+    is_current_m1_entry_candle, MIN_RR,
 )
 
 
 class PositionSizingTests(unittest.TestCase):
+    def test_live_and_strategy_minimum_rr_share_one_constant(self):
+        self.assertEqual(MIN_RR, strategy.MIN_RR)
+        self.assertEqual(MIN_RR, 1.0)
+
     def make_sizing(self, stop_pct, **overrides):
         entry = 100_000.0
         stop = entry * (1.0 - stop_pct / 100.0)
