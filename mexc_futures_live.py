@@ -16,7 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
-from strategy import MIN_RR
+from strategy import MIN_RR, STRATEGY_MODEL
 
 BASE_URL = "https://api.mexc.com"
 SYMBOL = "BTC_USDT"
@@ -921,6 +921,16 @@ class MexcFuturesLive:
     def maybe_open(self, setup, entry, initial_sl, planned_rr, current_price, now_ts, planned_target=None):
         """Open one fresh setup for this Futures symbol; never replay stale PAPER entries."""
         if not self.enabled or not setup or setup.get("symbol", self.symbol) != self.symbol:
+            return False
+        if setup.get("model") != STRATEGY_MODEL:
+            self._log(
+                "ENTRY_SKIPPED",
+                symbol=self.symbol,
+                setup_time=setup.get("signal_time"),
+                reason="unsupported_strategy_model",
+                model=setup.get("model"),
+                required_model=STRATEGY_MODEL,
+            )
             return False
         if entry is None or initial_sl is None or planned_rr is None or planned_target is None:
             return False
