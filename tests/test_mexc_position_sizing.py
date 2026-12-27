@@ -102,6 +102,10 @@ class PositionSizingTests(unittest.TestCase):
         with self.assertRaises(MexcLiveError):
             self.make_sizing(0.10, stop_price=100000.0)
 
+    def test_sizing_rejects_risk_fraction_above_ten_percent(self):
+        with self.assertRaises(MexcLiveError):
+            self.make_sizing(0.10, risk_fraction=0.100001)
+
 
 class MarketOrderPayloadTests(unittest.TestCase):
     def test_long_payload_uses_mexc_futures_fields(self):
@@ -187,7 +191,7 @@ class M1LiveEntryFreshnessTests(unittest.TestCase):
         current_open = (now // 60) * 60
         self.assertTrue(is_current_m1_entry_candle(current_open, now))
         self.assertFalse(is_current_m1_entry_candle(current_open - 60, now))
-        self.assertFalse(is_current_m1_entry_candle(current_open - 4 * 900, now))
+        self.assertFalse(is_current_m1_entry_candle(current_open - 4 * 60, now))
         self.assertFalse(is_current_m1_entry_candle(current_open + 60, now))
 
     def test_invalid_timestamps_are_not_eligible(self):
@@ -204,7 +208,7 @@ class M1LiveEntryFreshnessTests(unittest.TestCase):
         now = 1_794_178_205
         current_open = (now // 60) * 60
         result = client.maybe_open(
-            {"symbol": "BTC_USDT", "signal_time": current_open - 2 * 60, "direction": "SHORT"},
+            {"symbol": "BTC_USDT", "signal_time": current_open - 60 - 900, "direction": "SHORT"},
             {"time": current_open - 60, "price": 75_565.5},
             75_910.97,
             2.0,
