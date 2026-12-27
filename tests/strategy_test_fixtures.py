@@ -5,9 +5,13 @@ import strategy
 
 def pattern_fixture(direction="SHORT", slope_valid=True):
     """Deterministic mirrored double-break sequence for integration tests."""
-    short_rows = [
+    pattern_rows = [
         {"time": i * 900, "open": 102.0, "high": 103.0, "low": 101.0, "close": 102.0}
         for i in range(17)
+    ]
+    prefix_rows = [
+        {"time": (i + 1) * 900, "open": 102.0, "high": 103.0, "low": 101.0, "close": 102.0}
+        for i in range(13)
     ]
     overrides = {
         0: (102.0, 103.0, 101.0, 102.0),
@@ -29,7 +33,11 @@ def pattern_fixture(direction="SHORT", slope_valid=True):
         16: (100.5, 100.6, 98.9, 99.0),
     }
     for i, (opening, high, low, close) in overrides.items():
-        short_rows[i].update(open=opening, high=high, low=low, close=close)
+        pattern_rows[i].update(
+            time=(i + 14) * 900,
+            open=opening, high=high, low=low, close=close,
+        )
+    short_rows = prefix_rows + pattern_rows
 
     ema9_short = [101.0] * 17
     ema18_short = [100.0] * 17
@@ -42,12 +50,12 @@ def pattern_fixture(direction="SHORT", slope_valid=True):
 
     short_high_pivots = [
         {
-            "index": 2, "price": 105.0, "range": 2.0,
-            "confirmed_index": 4, "time": 1800, "confirmed_time": 4500,
+            "index": 15, "price": 105.0, "range": 2.0,
+            "confirmed_index": 17, "time": 14400, "confirmed_time": 17100,
         },
         {
-            "index": 12, "price": 102.5, "range": 1.2,
-            "confirmed_index": 14, "time": 10800, "confirmed_time": 13500,
+            "index": 25, "price": 102.5, "range": 1.2,
+            "confirmed_index": 27, "time": 23400, "confirmed_time": 26100,
         },
     ]
 
