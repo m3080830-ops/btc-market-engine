@@ -17,7 +17,7 @@ class HigherTimeframeRemovalTests(unittest.TestCase):
         ):
             setup = strategy.find_latest_setup(
                 UnreadableRows(), UnreadableRows(), fixture["rows"],
-                UnreadableRows(), as_of_ts=16 * 900 + 900
+                UnreadableRows(), as_of_ts=30 * 900 + 900
             )
         self.assertIsNotNone(setup)
         self.assertEqual(setup["direction"], "SHORT")
