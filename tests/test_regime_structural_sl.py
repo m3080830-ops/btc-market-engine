@@ -5,6 +5,13 @@ import strategy
 
 
 class CorrectionPivotStopTests(unittest.TestCase):
+    def test_paper_and_live_share_one_minimum_stop_distance_map(self):
+        from mexc_futures_live import MIN_STOP_DISTANCE_PCT_BY_SYMBOL
+        self.assertIs(main.MIN_STOP_DISTANCE_PCT_BY_SYMBOL, MIN_STOP_DISTANCE_PCT_BY_SYMBOL)
+        self.assertEqual(MIN_STOP_DISTANCE_PCT_BY_SYMBOL, {
+            "BTC_USDT": 0.005, "ETH_USDT": 0.005,
+        })
+
     def test_long_stop_is_exactly_ten_percent_of_pivot_range_below_hl(self):
         setup={"direction":"LONG","price":100.0,
                "correction_pivot_price":99.0,"correction_pivot_range":2.0}
