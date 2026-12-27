@@ -354,12 +354,12 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, ran
             rejected["invalid_direction"] += 1
             continue
 
+        entry_price = float(candle["open"])
         sl_rows = sl_input_rows(htf["Min15"], t)
         initial_sl = strategy.choose_structural_sl([], sl_rows, setup, symbol=symbol, entry_price=entry_price)
         if initial_sl is None:
             rejected["no_valid_structural_sl"] += 1
             continue
-        entry_price = float(candle["open"])
         initial_sl = float(initial_sl)
         if direction == "LONG" and initial_sl >= entry_price:
             rejected["sl_wrong_side"] += 1
