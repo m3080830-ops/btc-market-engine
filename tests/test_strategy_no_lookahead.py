@@ -27,7 +27,7 @@ class M15M1NoLookaheadTests(unittest.TestCase):
         f=pattern_fixture("LONG")
         baseline=self.latest(f,31*900+900)
         extra=dict(f["rows"][-1])
-        extra.update(time=18*900,open=1.0,high=999.0,low=0.1,close=1.0)
+        extra.update(time=32*900,open=1.0,high=999.0,low=0.1,close=1.0)
         extended=dict(f)
         extended["rows"]=f["rows"]+[extra]
         self.assertEqual(baseline,self.latest(extended,31*900+900))
