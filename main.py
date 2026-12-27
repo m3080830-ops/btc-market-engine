@@ -1062,7 +1062,7 @@ def confirmed_m1_swings(m1_rows):
     for i in range(left, len(rows) - right):
         candle = rows[i]
         neighbours = rows[i-left:i] + rows[i+1:i+right+1]
-        confirmed_at = rows[i + right]["time"]
+        confirmed_at = rows[i + right]["time"] + 60
 
         if all(candle["low"] < x["low"] for x in neighbours):
             lows.append({"confirmed_at": confirmed_at, "price": candle["low"]})
@@ -1136,7 +1136,7 @@ def simulate_position(
             if direction == "LONG":
                 valid = [
                     x for x in swings_low
-                    if x["confirmed_at"] < candle["time"]
+                    if x["confirmed_at"] <= candle["time"]
                     and x["price"] < candle["close"]
                 ]
                 if valid:
@@ -1148,7 +1148,7 @@ def simulate_position(
             else:
                 valid = [
                     x for x in swings_high
-                    if x["confirmed_at"] < candle["time"]
+                    if x["confirmed_at"] <= candle["time"]
                     and x["price"] > candle["close"]
                 ]
                 if valid:
@@ -1573,7 +1573,7 @@ def manage_open_positions(symbol, m1, m15, live_executor=None):
                 if direction == "LONG":
                     valid = [
                         x for x in swings_low
-                        if x["confirmed_at"] < candle_time
+                        if x["confirmed_at"] <= candle_time
                         and x["price"] < candle["close"]
                     ]
                     if valid and valid[-1]["price"] > current_sl:
@@ -1583,7 +1583,7 @@ def manage_open_positions(symbol, m1, m15, live_executor=None):
                 else:
                     valid = [
                         x for x in swings_high
-                        if x["confirmed_at"] < candle_time
+                        if x["confirmed_at"] <= candle_time
                         and x["price"] > candle["close"]
                     ]
                     if valid and valid[-1]["price"] < current_sl:
