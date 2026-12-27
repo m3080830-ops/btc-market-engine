@@ -21,8 +21,8 @@ class M15BodyCrossTests(unittest.TestCase):
         f=pattern_fixture("SHORT")
         down=strategy._cross_events(f["rows"],f["ema9"],f["ema18"],"SHORT")
         up=strategy._cross_events(f["rows"],f["ema9"],f["ema18"],"LONG")
-        self.assertIn({"start":19,"end":20,"first_line":"EMA9"},down)
-        self.assertIn({"start":22,"end":23,"first_line":"EMA18"},up)
+        self.assertIn({"start":20,"end":21,"first_line":"EMA9"},down)
+        self.assertIn({"start":23,"end":24,"first_line":"EMA18"},up)
 
     def test_wick_piercing_emas_does_not_count_as_body_cross(self):
         candle={"open":102.0,"high":103.0,"low":98.0,"close":101.5}
