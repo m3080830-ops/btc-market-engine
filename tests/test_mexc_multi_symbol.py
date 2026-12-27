@@ -42,9 +42,13 @@ class MultiSymbolLiveTests(unittest.TestCase):
 
     def _setup_and_entry(self, entry_price, stop_price, symbol="ETH_USDT", target_price=None):
         # Build an eligible current-M1 entry and a separate structural target.
-        entry_time = (int(time.time()) // 60) * 60
+        # Select the next M15 boundary so this fixture models the first M1
+        # candle immediately after a confirmed M15 close, never an arbitrary
+        # minute inside the following M15 interval.
+        now_wall = int(time.time())
+        entry_time = ((now_wall // 900) + 1) * 900
         now = entry_time + 30
-        signal_time = (entry_time // 900) * 900 - 900
+        signal_time = entry_time - 900
         target = (
             entry_price + abs(entry_price - stop_price)
             if target_price is None else target_price
