@@ -7,6 +7,8 @@ No H1/H4/D1 filters, ATR filters, lookahead, or fixed signal cooldowns.
 
 from __future__ import annotations
 
+import math
+
 M15_SECONDS = 900
 M1_SECONDS = 60
 MIN_RR = 1.0
@@ -32,8 +34,12 @@ def _normalize_rows(rows):
             row["time"] = _normalize_timestamp(row["time"])
             for key in ("open", "high", "low", "close"):
                 row[key] = float(row[key])
-            if row["time"] > 0 and all(
-                row[key] > 0 for key in ("open", "high", "low", "close")
+            prices = [row[key] for key in ("open", "high", "low", "close")]
+            if (
+                row["time"] > 0
+                and all(math.isfinite(value) and value > 0 for value in prices)
+                and row["high"] >= max(row["open"], row["close"], row["low"])
+                and row["low"] <= min(row["open"], row["close"], row["high"])
             ):
                 by_time[row["time"]] = row
         except (KeyError, TypeError, ValueError, OverflowError):
@@ -380,7 +386,7 @@ def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None, entry_price=None
         )
     except (KeyError, TypeError, ValueError):
         return None
-    if pivot <= 0 or pivot_range <= 0 or reference_entry <= 0:
+    if not all(math.isfinite(x) for x in (pivot, pivot_range, reference_entry)) or pivot <= 0 or pivot_range <= 0 or reference_entry <= 0:
         return None
 
     buffer = 0.10 * pivot_range
@@ -417,7 +423,8 @@ def planned_trade(h1_rows, m15_rows, setup, entry_price, sl):
         return None
     risk = abs(entry - stop)
     if (
-        entry <= 0 or stop <= 0 or risk <= 0
+        not all(math.isfinite(x) for x in (entry, stop, risk))
+        or entry <= 0 or stop <= 0 or risk <= 0
         or (direction == "LONG" and stop >= entry)
         or (direction == "SHORT" and stop <= entry)
     ):
