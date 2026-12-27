@@ -25,7 +25,7 @@ from datetime import datetime, timezone, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import strategy
 
-START = int(datetime.fromisoformat("2026-11-15T00:00:00+00:00").timestamp())
+START = int(datetime.fromisoformat("2026-11-26T18:01:00+00:00").timestamp())
 END = int(datetime.fromisoformat("2026-12-15T00:00:00+00:00").timestamp())
 PERIOD_SECONDS = END - START
 INTERVALS = {"Min1": 60, "Min15": 900, "Min60": 3600, "Hour4": 14400, "Day1": 86400}
@@ -545,9 +545,11 @@ def main():
         "strategy_commit": "303ae268263d4ecf7135a5b3bf40304138b99c7e",
         "strategy_file_sha": "bf0495bcaff4f5d20ba40002fa5fdf799fa5d083",
         "period": {
-            "start_cet": "2026-12-07T08:45:00+01:00",
-            "end_cet_exclusive": "2026-12-14T08:45:00+01:00",
+            "start_cet": iso(START),
+            "end_cet_exclusive": iso(END),
             "start_utc": iso(START),
+            "requested_full_window_start_utc": "2026-11-15T00:00:00+00:00",
+            "full_window_coverage": "PARTIAL: MEXC public Min1 endpoint returned data only from 2026-11-26T18:01:00Z; 2026-11-15 through 2026-11-26T18:00:00Z unavailable from this API query.",
             "end_utc_exclusive": iso(END),
             "m1_expected_per_symbol": PERIOD_SECONDS // 60,
         },
