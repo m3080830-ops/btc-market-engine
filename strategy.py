@@ -258,6 +258,16 @@ def _detect_setups(closed_m15_rows):
                         continue
 
                     signal = rows[signal_index]
+                    # Explicit final-side confirmation: the SECOND_BREAK signal
+                    # candle must close beyond BOTH EMAs, not merely cross one.
+                    signal_close = float(signal["close"])
+                    if direction == "LONG":
+                        if not (signal_close > ema9[signal_index] and signal_close > ema18[signal_index]):
+                            continue
+                    else:
+                        if not (signal_close < ema9[signal_index] and signal_close < ema18[signal_index]):
+                            continue
+
                     candidates.append({
                         "signal_time": int(signal["time"]),
                         "direction": direction,
