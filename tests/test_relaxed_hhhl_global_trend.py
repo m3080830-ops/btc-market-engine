@@ -17,9 +17,9 @@ class ConfirmedM15StructureTests(unittest.TestCase):
     def test_correction_is_confirmed_before_second_break(self):
         for direction in ("LONG","SHORT"):
             setup=detect_pattern(pattern_fixture(direction))[0]
-            self.assertLess(
+            self.assertLessEqual(
                 setup["correction_pivot_confirmed_time"],
-                setup["second_break_start_time"]+900)
+                setup["second_break_start_time"])
 
 
 if __name__=="__main__":
