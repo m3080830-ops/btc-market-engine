@@ -271,6 +271,10 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, ran
         raise RuntimeError(f"{symbol}: M1 timestamp gaps/duplicates missing={missing} extra={extra}")
 
     all_confirmed_lows, all_confirmed_highs = confirmed_swings(m1)
+    # Detect M15 sequences once. _detect_setups only uses pivots/events confirmed
+    # before each signal; the production strategy's no-lookahead tests cover this.
+    historical_setups = strategy.find_historical_setups([], [], htf["Min15"])
+    setups_by_signal_time = {int(item["signal_time"]): item for item in historical_setups}
     closed_trades = []
     rejected = Counter()
     h1_veto_events = []
@@ -338,7 +342,8 @@ def process_symbol(symbol: str, data, variant: str, trend_min_sl_pct: float, ran
         # The production signal is an M15 close event. Do not replay a stale
         # signal in later M1 minutes.
         decisions += 1
-        setup = strategy.find_latest_setup([], [], htf["Min15"], [], as_of_ts=t)
+        signal_time = t - 900
+        setup = setups_by_signal_time.get(signal_time)
         if not setup:
             continue
         signal_time = int(setup["signal_time"])
