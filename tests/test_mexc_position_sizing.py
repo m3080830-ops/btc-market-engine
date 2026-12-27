@@ -225,6 +225,28 @@ class M1LiveEntryFreshnessTests(unittest.TestCase):
         self.assertEqual(logged.kwargs["current_m1_candle"], current_open)
         self.assertEqual(logged.kwargs["age_seconds"], now - (current_open - 60))
 
+    def test_maybe_open_rejects_m1_entry_more_than_one_bar_after_signal_close(self):
+        client = object.__new__(MexcFuturesLive)
+        client.enabled = True
+        client.symbol = "BTC_USDT"
+        client._log = Mock()
+        now = 1_794_178_205
+        current_open = (now // 60) * 60
+        client.maybe_open(
+            {"symbol": "BTC_USDT", "signal_time": current_open - 2 * 60 - 900, "direction": "SHORT"},
+            {"time": current_open, "price": 75_565.5},
+            75_910.97,
+            2.0,
+            74_500.0,
+            now,
+            planned_target=75_220.0,
+        )
+        client._log.assert_called_once()
+        self.assertEqual(
+            client._log.call_args.kwargs["reason"],
+            "entry_too_late_after_signal_close",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
