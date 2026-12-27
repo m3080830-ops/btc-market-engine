@@ -959,6 +959,14 @@ class MexcFuturesLive:
                     entry_time=entry_time, signal_close_time=signal_close_time,
                 )
                 return False
+            if entry_time > signal_close_time + M1_CANDLE_SECONDS:
+                self._log(
+                    "ENTRY_SKIPPED", setup_time=setup_time,
+                    reason="entry_too_late_after_signal_close",
+                    entry_time=entry_time, signal_close_time=signal_close_time,
+                    maximum_entry_time=signal_close_time + M1_CANDLE_SECONDS,
+                )
+                return False
             if not is_current_m1_entry_candle(entry_time, now):
                 reason = "future_entry_candle" if entry_time > now else "stale_entry_candle"
                 self._log(
