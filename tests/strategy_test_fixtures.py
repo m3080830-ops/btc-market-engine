@@ -11,7 +11,7 @@ def pattern_fixture(direction="SHORT", slope_valid=True):
     ]
     prefix_rows = [
         {"time": (i + 1) * 900, "open": 102.0, "high": 103.0, "low": 101.0, "close": 102.0}
-        for i in range(13)
+        for i in range(14)
     ]
     overrides = {
         0: (102.0, 103.0, 101.0, 102.0),
@@ -34,7 +34,7 @@ def pattern_fixture(direction="SHORT", slope_valid=True):
     }
     for i, (opening, high, low, close) in overrides.items():
         pattern_rows[i].update(
-            time=(i + 14) * 900,
+            time=(i + 15) * 900,
             open=opening, high=high, low=low, close=close,
         )
     short_rows = prefix_rows + pattern_rows
@@ -50,12 +50,12 @@ def pattern_fixture(direction="SHORT", slope_valid=True):
 
     short_high_pivots = [
         {
-            "index": 15, "price": 105.0, "range": 2.0,
-            "confirmed_index": 17, "time": 14400, "confirmed_time": 17100,
+            "index": 16, "price": 105.0, "range": 2.0,
+            "confirmed_index": 18, "time": 15300, "confirmed_time": 18000,
         },
         {
-            "index": 25, "price": 102.5, "range": 1.2,
-            "confirmed_index": 27, "time": 23400, "confirmed_time": 26100,
+            "index": 26, "price": 102.5, "range": 1.2,
+            "confirmed_index": 28, "time": 24300, "confirmed_time": 27000,
         },
     ]
 
