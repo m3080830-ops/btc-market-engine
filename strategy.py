@@ -10,6 +10,7 @@ from __future__ import annotations
 M15_SECONDS = 900
 M1_SECONDS = 60
 MIN_RR = 1.0
+STRATEGY_MODEL = "EMA9_EMA18_M15_DOUBLE_BREAK"
 M15_PIVOT_LEFT = 2
 M15_PIVOT_RIGHT = 2
 
@@ -255,7 +256,7 @@ def _detect_setups(closed_m15_rows):
                         "signal_time": int(signal["time"]),
                         "direction": direction,
                         "price": float(signal["close"]),
-                        "model": "EMA9_EMA18_M15_DOUBLE_BREAK",
+                        "model": STRATEGY_MODEL,
                         "pa": [
                             "FIRST_BREAK", "RECLAIM",
                             "HL" if direction == "LONG" else "LH",
