@@ -1,0 +1,33 @@
+name: EMA9 M15-M1 fee-only historical replay
+
+on:
+  push:
+    branches:
+      - production/ema9-ema18-m15-m1
+    paths:
+      - "tools/ema9_m15_m1_fee_only_replay.py"
+      - ".github/workflows/ema9-m15-m1-fee-only-replay.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Run read-only MEXC fee-only replay
+        run: |
+          python tools/ema9_m15_m1_fee_only_replay.py 2>&1 | tee fee-only-replay.log
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ema9-m15-m1-fee-only-replay
+          path: |
+            backtest-output/
+            fee-only-replay.log
+          if-no-files-found: error
+          retention-days: 90
