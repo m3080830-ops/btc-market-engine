@@ -50,7 +50,7 @@ class MultiSymbolLiveTests(unittest.TestCase):
             if target_price is None else target_price
         )
         return (
-            {"symbol": symbol, "signal_time": signal_time, "direction": "LONG"},
+            {"symbol": symbol, "signal_time": signal_time, "direction": "LONG", "model": "EMA9_EMA18_M15_DOUBLE_BREAK"},
             {"time": entry_time, "price": entry_price},
             stop_price,
             1.5,
