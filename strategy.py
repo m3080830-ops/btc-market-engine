@@ -374,18 +374,23 @@ def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None, entry_price=None
     try:
         pivot = float(setup["correction_pivot_price"])
         pivot_range = float(setup["correction_pivot_range"])
+        reference_entry = float(
+            entry_price if entry_price is not None else setup["price"]
+        )
     except (KeyError, TypeError, ValueError):
         return None
-    if pivot <= 0 or pivot_range <= 0:
+    if pivot <= 0 or pivot_range <= 0 or reference_entry <= 0:
         return None
 
     buffer = 0.10 * pivot_range
     if direction == "LONG":
         stop = pivot - buffer
-        if stop <= 0:
+        if stop <= 0 or stop >= reference_entry:
             return None
     else:
         stop = pivot + buffer
+        if stop <= reference_entry:
+            return None
 
     return float(stop)
 
@@ -410,7 +415,11 @@ def planned_trade(h1_rows, m15_rows, setup, entry_price, sl):
     except (KeyError, TypeError, ValueError):
         return None
     risk = abs(entry - stop)
-    if entry <= 0 or stop <= 0 or risk <= 0:
+    if (
+        entry <= 0 or stop <= 0 or risk <= 0
+        or (direction == "LONG" and stop >= entry)
+        or (direction == "SHORT" and stop <= entry)
+    ):
         return None
 
     m15_before = _closed_at(m15_rows, M15_SECONDS, signal_time + M15_SECONDS)
