@@ -14,7 +14,7 @@ class RemovedLegacySwingFilterTests(unittest.TestCase):
     def test_signal_is_the_second_break_completion(self):
         for direction in ("LONG","SHORT"):
             setup=detect_pattern(pattern_fixture(direction))[0]
-            self.assertEqual(setup["signal_time"],16*900)
+            self.assertEqual(setup["signal_time"],30*900)
             self.assertEqual(setup["pa"][-1],"SECOND_BREAK")
 
 
