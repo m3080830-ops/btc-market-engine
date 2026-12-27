@@ -13,12 +13,6 @@ MIN_RR = 1.0
 M15_PIVOT_LEFT = 2
 M15_PIVOT_RIGHT = 2
 
-MIN_STOP_DISTANCE_PCT_BY_SYMBOL = {
-    "BTC_USDT": 0.005,
-    "ETH_USDT": 0.005,
-}
-
-
 def _normalize_timestamp(value):
     ts = int(value)
     while abs(ts) >= 100_000_000_000:
@@ -364,13 +358,14 @@ def build_entry(setup, m1_rows):
 
 
 def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None, entry_price=None):
-    """Place SL 10% of the correction pivot candle range beyond LH/HL.
+    """Return the exact pivot-based SL; minimum-distance checks are separate.
 
-    A 0.5% minimum distance is retained for BTC and ETH. If the pivot-derived
-    stop is closer, it is widened away from entry; the live adapter validates
-    that minimum again against the executable MEXC quote.
+    LONG: HL pivot low minus 10% of that pivot candle's range.
+    SHORT: LH pivot high plus 10% of that pivot candle's range.
+    BTC/ETH minimum-distance rules are enforced by main.py and the MEXC
+    adapter. This function never moves the stop away from the specified pivot.
     """
-    del h1_rows, m15_rows
+    del h1_rows, m15_rows, symbol
     if not setup:
         return None
     direction = str(setup.get("direction", "")).upper()
@@ -379,30 +374,18 @@ def choose_structural_sl(h1_rows, m15_rows, setup, symbol=None, entry_price=None
     try:
         pivot = float(setup["correction_pivot_price"])
         pivot_range = float(setup["correction_pivot_range"])
-        reference_entry = float(
-            entry_price if entry_price is not None else setup["price"]
-        )
     except (KeyError, TypeError, ValueError):
         return None
-    if reference_entry <= 0 or pivot <= 0 or pivot_range <= 0:
+    if pivot <= 0 or pivot_range <= 0:
         return None
 
-    minimum_pct = MIN_STOP_DISTANCE_PCT_BY_SYMBOL.get(
-        str(symbol or "").upper(), 0.0
-    )
-    minimum_gap = reference_entry * minimum_pct
     buffer = 0.10 * pivot_range
-
     if direction == "LONG":
         stop = pivot - buffer
-        if stop <= 0 or stop >= reference_entry:
+        if stop <= 0:
             return None
-        stop = min(stop, reference_entry - minimum_gap)
     else:
         stop = pivot + buffer
-        if stop <= reference_entry:
-            return None
-        stop = max(stop, reference_entry + minimum_gap)
 
     return float(stop)
 
