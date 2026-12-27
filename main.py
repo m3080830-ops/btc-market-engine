@@ -1805,7 +1805,7 @@ def _live_refresh_impl():
                             # A startup history rebuild can already have stored
                             # this exact signal as a PAPER row. Do not let that
                             # duplicate suppress its one eligible live attempt.
-                            # maybe_open independently enforces the current M15
+                            # maybe_open independently enforces the current M1
                             # entry candle and its own idempotency in the LIVE DB.
                             if symbol in LIVE_EXECUTORS:
                                 try:
