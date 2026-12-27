@@ -214,7 +214,7 @@ class M1LiveEntryFreshnessTests(unittest.TestCase):
         now = 1_794_178_205
         current_open = (now // 60) * 60
         result = client.maybe_open(
-            {"symbol": "BTC_USDT", "signal_time": current_open - 60 - 900, "direction": "SHORT"},
+            {"symbol": "BTC_USDT", "signal_time": current_open - 60 - 900, "direction": "SHORT", "model": "EMA9_EMA18_M15_DOUBLE_BREAK"},
             {"time": current_open - 60, "price": 75_565.5},
             75_910.97,
             2.0,
@@ -239,7 +239,7 @@ class M1LiveEntryFreshnessTests(unittest.TestCase):
         now = 1_794_178_205
         current_open = (now // 60) * 60
         client.maybe_open(
-            {"symbol": "BTC_USDT", "signal_time": current_open - 2 * 60 - 900, "direction": "SHORT"},
+            {"symbol": "BTC_USDT", "signal_time": current_open - 2 * 60 - 900, "direction": "SHORT", "model": "EMA9_EMA18_M15_DOUBLE_BREAK"},
             {"time": current_open, "price": 75_565.5},
             75_910.97,
             2.0,
