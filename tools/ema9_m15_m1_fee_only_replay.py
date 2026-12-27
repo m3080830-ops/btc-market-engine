@@ -201,7 +201,7 @@ def update_position_after_bar(position, candle, all_confirmed_lows, all_confirme
         if direction == "LONG":
             valid = [
                 pivot for pivot in all_confirmed_lows
-                if pivot["confirmed_at"] <= candle["time"]
+                if pivot["confirmed_at"] <= candle["time"] + 60
                 and pivot["price"] < candle["close"]
             ]
             if valid and valid[-1]["price"] > candidate:
@@ -209,7 +209,7 @@ def update_position_after_bar(position, candle, all_confirmed_lows, all_confirme
         else:
             valid = [
                 pivot for pivot in all_confirmed_highs
-                if pivot["confirmed_at"] <= candle["time"]
+                if pivot["confirmed_at"] <= candle["time"] + 60
                 and pivot["price"] > candle["close"]
             ]
             if valid and valid[-1]["price"] < candidate:
