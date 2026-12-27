@@ -17,6 +17,7 @@ from strategy import (
     planned_trade,
     build_entry,
     MIN_RR as STRATEGY_MIN_RR,
+    STRATEGY_MODEL,
 )
 
 try:
@@ -1678,7 +1679,7 @@ def _live_refresh_impl():
             # The startup history rebuild may have restored a current PAPER setup
             # before live_refresh(). Mirror it only while its selected M1 entry
             # candle is current; old historical entries are never replayed.
-            if active and symbol in LIVE_EXECUTORS:
+            if active and symbol in LIVE_EXECUTORS and active["entry_model"] == STRATEGY_MODEL:
                 live_executor = LIVE_EXECUTORS[symbol]
                 active_entry_time = int(active["entry_time"] or 0)
                 if active_entry_time == (now_ts() // 60) * 60:
@@ -1691,6 +1692,7 @@ def _live_refresh_impl():
                                     "symbol": symbol,
                                     "signal_time": int(active["setup_time"]),
                                     "direction": active["direction"],
+                                    "model": STRATEGY_MODEL,
                                 },
                                 {
                                     "time": active_entry_time,
