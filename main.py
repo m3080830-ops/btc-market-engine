@@ -737,28 +737,6 @@ def m15_diagnostics(
     return out
 
 
-def confirm_m15(
-    m15_rows,
-    setup
-):
-
-    diagnostics = m15_diagnostics(
-        m15_rows,
-        setup
-    )
-
-    for row in diagnostics:
-
-        if row["confirm"]:
-
-            return {
-                "time": row["time"],
-                "price": row["close"]
-            }
-
-    return None
-
-
 # ============================================================
 # M5 DIAGNOSTICS
 # ============================================================
@@ -885,89 +863,6 @@ def m5_diagnostics(
         })
 
     return out
-
-
-def find_m5_entry(
-    m5_rows,
-    setup,
-    confirmation
-):
-
-    r = closed(m5_rows)
-
-    after = [
-        x
-        for x in r
-        if x["time"]
-        > confirmation["time"]
-    ]
-
-    candidates = after[
-        :M5_ENTRY_CANDLES
-    ]
-
-    closes = [
-        x["close"]
-        for x in r
-    ]
-    e20 = ema(
-        closes,        20
-    )
-
-    by_time = {
-        x["time"]: i
-        for i, x in enumerate(r)
-    }
-
-    for c in candidates:
-
-        i = by_time[
-            c["time"]
-        ]
-
-        if i < 3:
-            continue
-
-        high3 = max(
-            x["high"]
-            for x in r[i - 3:i]
-        )
-
-        low3 = min(
-            x["low"]
-            for x in r[i - 3:i]
-        )
-
-        if setup["direction"] == "LONG":
-
-            ok = (
-                c["close"]
-                > e20[i]
-                and c["close"]
-                > c["open"]
-            )
-
-        else:
-
-            ok = (
-                c["close"]
-                < e20[i]
-                and c["close"]
-                < c["open"]
-            )
-
-        if (
-            ok
-            and i + 1 < len(r)
-        ):
-
-            return {
-                "signal_time": c["time"],
-                "time": r[i + 1]["time"],
-                "price": r[i + 1]["open"]
-            }
-
-    return None
 
 
 # ============================================================
