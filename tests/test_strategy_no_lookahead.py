@@ -47,5 +47,21 @@ class M15M1NoLookaheadTests(unittest.TestCase):
         ))
 
 
+    def test_m15_pivot_is_available_only_after_two_right_candles_are_closed(self):
+        rows = [
+            {"time": i * 900, "open": 100.0, "high": high,
+             "low": low, "close": 100.0}
+            for i, (high, low) in enumerate([
+                (100.0, 98.0), (103.0, 97.0), (110.0, 96.0),
+                (104.0, 95.0), (102.0, 94.0),
+            ])
+        ]
+        self.assertEqual(strategy._confirmed_pivots(rows[:4], "high"), [])
+        pivots = strategy._confirmed_pivots(rows[:5], "high")
+        pivot = next(item for item in pivots if item["price"] == 110.0)
+        self.assertEqual(pivot["index"], 2)
+        self.assertEqual(pivot["confirmed_index"], 4)
+        self.assertEqual(pivot["confirmed_time"], 5 * 900)
+
 if __name__=="__main__":
     unittest.main()
