@@ -14,8 +14,8 @@ class M15DoubleBreakOnlyTests(unittest.TestCase):
 
     def test_no_setup_when_any_required_phase_is_missing(self):
         fixture = pattern_fixture("SHORT")
-        fixture["rows"][10]["open"] = 102.0
-        fixture["rows"][10]["close"] = 102.0
+        fixture["rows"][24]["open"] = 102.0
+        fixture["rows"][24]["close"] = 102.0
         self.assertEqual(detect_pattern(fixture), [])
 
     def test_strategy_exports_one_minimum_rr_source(self):
