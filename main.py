@@ -59,15 +59,12 @@ DEFAULT_RISK_USD = 100.0
 # Hide website history dated 10 October 2026 and earlier (UTC).
 HISTORY_CUTOFF_TS = int(datetime(2026, 10, 11, tzinfo=timezone.utc).timestamp())
 
-H4_HISTORY = 200
-H1_HISTORY = 300
-D1_HISTORY = 120
 M15_HISTORY = 2000
 M5_HISTORY = 2000
 
 M15_CONFIRM_CANDLES = 16
 M5_ENTRY_CANDLES = 8
-MIN_SETUP_RR = 1.0
+MIN_SETUP_RR = STRATEGY_MIN_RR
 
 PORT = int(
     os.environ.get(
@@ -1419,7 +1416,7 @@ def simulate_position(
     entry,
     initial_sl
 ):
-    """Historical simulation using confirmed M1 swing trailing from +0.5R."""
+    """Historical simulation using confirmed M1 swing trailing from +0.7R."""
     sl = initial_sl
     if sl is None:
         return None
@@ -1615,25 +1612,24 @@ def get_setups(
 def rebuild_history():
     try:
         for symbol in SYMBOLS:
-            h4 = get_klines(symbol, "Hour4", H4_HISTORY)
-            h1 = get_klines(symbol, "Min60", H1_HISTORY)
-            d1 = get_klines(symbol, "Day1", D1_HISTORY)
             m15 = get_klines(symbol, "Min15", M15_HISTORY)
             m1 = get_klines(symbol, "Min1", M1_HISTORY)
-            found = find_historical_setups(h4, h1, m15, d1)
+            if not m15 or not m1:
+                continue
+            found = find_historical_setups([], [], m15, [])
             active_until = None
 
             for setup in found:
                 setup["symbol"] = symbol
-                entry = build_entry(setup, m15)
+                entry = build_entry(setup, m1)
                 if entry is None:
                     continue
                 if active_until is not None and entry["time"] <= active_until:
                     continue
-                sl = choose_structural_sl(h1, m15, setup, symbol=symbol)
+                sl = choose_structural_sl([], m15, setup, symbol=symbol, entry_price=entry["price"])
                 if sl is None or not passes_minimum_stop_distance(symbol, entry["price"], sl):
                     continue
-                plan = planned_trade(h1, m15, setup, entry["price"], sl)
+                plan = planned_trade([], m15, setup, entry["price"], sl)
                 if plan is None or plan["rr"] < MIN_SETUP_RR:
                     continue
 
@@ -2047,9 +2043,7 @@ def _live_refresh_impl():
 
     for symbol in SYMBOLS:
         try:
-            h4 = get_klines(symbol, "Hour4", H4_HISTORY)
-            h1 = get_klines(symbol, "Min60", H1_HISTORY)
-            d1 = get_klines(symbol, "Day1", D1_HISTORY)
+            # Signal generation is M15-only; M1 supplies the entry OPEN and position management.
             m15 = get_klines(symbol, "Min15", 500)
             m1 = get_klines(symbol, "Min1", 2000)
 
@@ -2101,11 +2095,11 @@ def _live_refresh_impl():
                             )
                         break
 
-            if not h4 or not h1 or not m15 or not m1:
+            if not m15 or not m1:
                 print(
                     f"LIVE_ANALYSIS symbol={symbol} result=SKIP "
-                    f"reason=MARKET_DATA_MISSING h4={len(h4 or [])} "
-                    f"h1={len(h1 or [])} m15={len(m15 or [])} m1={len(m1 or [])}",
+                    f"reason=MARKET_DATA_MISSING m15={len(m15 or [])} "
+                    f"m1={len(m1 or [])}",
                     flush=True,
                 )
                 continue
@@ -2129,7 +2123,7 @@ def _live_refresh_impl():
             if active and symbol in LIVE_EXECUTORS:
                 live_executor = LIVE_EXECUTORS[symbol]
                 active_entry_time = int(active["entry_time"] or 0)
-                if active_entry_time == (now_ts() // 900) * 900:
+                if active_entry_time == (now_ts() // 60) * 60:
                     active_sl = active["setup_sl"]
                     active_rr = active["planned_rr"]
                     if active_sl is not None and active_rr is not None:
@@ -2162,7 +2156,7 @@ def _live_refresh_impl():
                 decision_ts = M15_WS_LAST_CANDLE.get(symbol)
                 if decision_ts is None:
                     decision_ts = (now_ts() // 900) * 900
-                setup = find_latest_setup(h4, h1, m15, d1, as_of_ts=int(decision_ts))
+                setup = find_latest_setup([], [], m15, [], as_of_ts=int(decision_ts))
                 if not setup:
                     print(
                         f"LIVE_ANALYSIS symbol={symbol} result=NO_SETUP",
@@ -2182,7 +2176,7 @@ def _live_refresh_impl():
                             (symbol, setup["signal_time"])
                         ).fetchone()
 
-                    entry = build_entry(setup, m15)
+                    entry = build_entry(setup, m1)
                     if not entry:
                         print(
                             f"LIVE_ANALYSIS symbol={symbol} result=REJECT "
@@ -2196,7 +2190,7 @@ def _live_refresh_impl():
                             f"entry_time={entry.get('time')}",
                             flush=True,
                         )
-                        sl = choose_structural_sl(h1, m15, setup, symbol=symbol)
+                        sl = choose_structural_sl([], m15, setup, symbol=symbol, entry_price=entry["price"])
                         # LIVE validates the per-symbol minimum stop distance against
                         # the executable MEXC quote inside maybe_open(), not this
                         # indicative next-candle open. PAPER keeps its candle-open check.
@@ -2205,7 +2199,7 @@ def _live_refresh_impl():
                             or passes_minimum_stop_distance(symbol, entry["price"], sl)
                         )
                         if stop_ok:
-                            plan = planned_trade(h1, m15, setup, entry["price"], sl)
+                            plan = planned_trade([], m15, setup, entry["price"], sl)
                         else:
                             plan = None
                             print(
@@ -5543,7 +5537,7 @@ def engine_loop():
                         f"available_usdt={preflight['available_usdt']:.4f} "
                         f"max_leverage={preflight['max_leverage']} "
                         f"existing_positions={preflight['existing_position_count']} "
-                        "risk_fraction=0.10 orders_placed=false",
+                        f"risk_fraction={preflight['risk_fraction']:.2f} orders_placed=false",
                         flush=True,
                     )
                 except Exception as live_exc:
