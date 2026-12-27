@@ -17,12 +17,20 @@ from strategy import (
     planned_trade,
     build_entry,
     MIN_RR as STRATEGY_MIN_RR,
+    STRATEGY_MODEL,
 )
 
 try:
-    from mexc_futures_live import MexcFuturesLive
+    from mexc_futures_live import (
+        MexcFuturesLive,
+        MIN_STOP_DISTANCE_PCT_BY_SYMBOL,
+    )
 except Exception as _mexc_live_import_exc:
     MexcFuturesLive = None
+    MIN_STOP_DISTANCE_PCT_BY_SYMBOL = {
+        "BTC_USDT": 0.005,
+        "ETH_USDT": 0.005,
+    }
     MEXC_LIVE_IMPORT_ERROR = type(_mexc_live_import_exc).__name__
 else:
     MEXC_LIVE_IMPORT_ERROR = None
@@ -59,15 +67,11 @@ DEFAULT_RISK_USD = 100.0
 # Hide website history dated 10 October 2026 and earlier (UTC).
 HISTORY_CUTOFF_TS = int(datetime(2026, 10, 11, tzinfo=timezone.utc).timestamp())
 
-H4_HISTORY = 200
-H1_HISTORY = 300
-D1_HISTORY = 120
 M15_HISTORY = 2000
-M5_HISTORY = 2000
 
 M15_CONFIRM_CANDLES = 16
 M5_ENTRY_CANDLES = 8
-MIN_SETUP_RR = 1.0
+MIN_SETUP_RR = STRATEGY_MIN_RR
 
 PORT = int(
     os.environ.get(
@@ -80,14 +84,6 @@ PORT = int(
 # ============================================================
 # BASIC HELPERS
 # ============================================================
-
-BTC_MIN_STOP_DISTANCE_PCT = 0.005
-ETH_MIN_STOP_DISTANCE_PCT = 0.005
-MIN_STOP_DISTANCE_PCT_BY_SYMBOL = {
-    "BTC_USDT": BTC_MIN_STOP_DISTANCE_PCT,
-    "ETH_USDT": ETH_MIN_STOP_DISTANCE_PCT,
-}
-
 
 def passes_minimum_stop_distance(symbol, entry_price, stop_price):
     """Apply the configured initial Entry-to-SL minimum to BTC and ETH."""
@@ -592,342 +588,6 @@ def ema(
     return out
 
 
-def atr(
-    rows,
-    period=14
-):
-
-    if not rows:
-        return []
-
-    tr = []
-
-    prev = rows[0]["close"]
-
-    for row in rows:
-
-        tr.append(
-            max(
-                row["high"]
-                - row["low"],
-
-                abs(
-                    row["high"]
-                    - prev
-                ),
-
-                abs(
-                    row["low"]
-                    - prev
-                )
-            )
-        )
-
-        prev = row["close"]
-
-    out = []
-
-    for i in range(
-        len(tr)
-    ):
-
-        if i < period:
-
-            out.append(
-                sum(
-                    tr[:i + 1]
-                )
-                / (i + 1)
-            )
-
-        else:
-
-            out.append(
-                sum(
-                    tr[
-                        i - period + 1:
-                        i + 1
-                    ]
-                )
-                / period
-            )
-
-    return out
-
-
-# ============================================================
-# H1 SETUP
-# ============================================================
-
-def h1_setup(rows):
-
-    r = closed(rows)
-
-    if len(r) < 60:
-        return None
-
-    closes = [
-        x["close"]
-        for x in r
-    ]
-
-    e20 = ema(
-        closes,
-        20
-    )
-
-    e50 = ema(
-        closes,
-        50
-    )
-
-    i = len(r) - 1
-
-    if i < 11:
-        return None
-
-    prev_close_5 = (
-        r[i - 5]["close"]
-    )
-    prev_high_10 = max(        x["high"]
-        for x in r[i - 10:i]
-    )
-
-    prev_low_10 = min(
-        x["low"]
-        for x in r[i - 10:i]
-    )
-
-    cur = r[i]
-
-    if (
-        prev_close_5 < e50[i - 5]
-        and cur["close"]
-            > prev_high_10
-        and cur["close"]
-            > e20[i]
-        and e20[i]
-            > e20[i - 1]
-    ):
-
-        return {
-            "time": cur["time"],
-            "direction": "LONG",
-            "price": cur["close"]
-        }
-
-    if (
-        prev_close_5 > e50[i - 5]
-        and cur["close"]
-            < prev_low_10
-        and cur["close"]
-            < e20[i]
-        and e20[i]
-            < e20[i - 1]
-    ):
-
-        return {
-            "time": cur["time"],
-            "direction": "SHORT",
-            "price": cur["close"]
-        }
-
-    return None
-
-
-def find_h1_setups(rows):
-
-    r = closed(rows)
-
-    if len(r) < 60:
-        return []
-
-    closes = [
-        x["close"]
-        for x in r
-    ]
-
-    e20 = ema(
-        closes,
-        20
-    )
-
-    e50 = ema(
-        closes,
-        50
-    )
-
-    out = []
-
-    for i in range(
-        11,
-        len(r)
-    ):
-
-        cur = r[i]
-
-        prev_close_5 = (
-            r[i - 5]["close"]
-        )
-
-        prev_high_10 = max(
-            x["high"]
-            for x in r[i - 10:i]
-        )
-
-        prev_low_10 = min(
-            x["low"]
-            for x in r[i - 10:i]
-        )
-
-        direction = None
-
-        if (
-            prev_close_5 < e50[i - 5]
-            and cur["close"]
-                > prev_high_10
-            and cur["close"]
-                > e20[i]
-            and e20[i]
-                > e20[i - 1]
-        ):
-
-            direction = "LONG"
-
-        elif (
-            prev_close_5 > e50[i - 5]
-            and cur["close"]
-                < prev_low_10
-            and cur["close"]
-                < e20[i]
-            and e20[i]
-                < e20[i - 1]
-        ):
-
-            direction = "SHORT"
-
-        if direction:
-
-            out.append({
-                "time": cur["time"],
-                "direction": direction,
-                "price": cur["close"]
-            })
-
-    return out
-
-
-# ============================================================
-# STRUCTURAL SL
-# ============================================================
-
-def structural_sl(
-    rows,
-    direction,
-    end_time=None
-):
-
-    r = closed(rows)
-
-    if end_time is not None:
-        r = [
-            x for x in r
-            if x["time"] < end_time
-        ]
-
-    if len(r) < 20:
-        return None
-
-    atr_values = atr(r, 14)
-
-    if not atr_values:
-        return None
-
-    current_atr = atr_values[-1]
-
-    if direction == "LONG":
-
-        for i in range(len(r) - 3, 1, -1):
-
-            if (
-                r[i]["low"] < r[i - 1]["low"]
-                and r[i]["low"] < r[i - 2]["low"]
-                and r[i]["low"] < r[i + 1]["low"]
-                and r[i]["low"] < r[i + 2]["low"]
-            ):
-                return r[i]["low"] - current_atr * 0.2
-
-        return min(x["low"] for x in r[-6:]) - current_atr * 0.2
-
-    for i in range(len(r) - 3, 1, -1):
-
-        if (
-            r[i]["high"] > r[i - 1]["high"]
-            and r[i]["high"] > r[i - 2]["high"]
-            and r[i]["high"] > r[i + 1]["high"]
-            and r[i]["high"] > r[i + 2]["high"]
-        ):
-            return r[i]["high"] + current_atr * 0.2
-
-    return max(x["high"] for x in r[-6:]) + current_atr * 0.2
-
-
-def h1_entry(h1_rows, setup):
-
-    for row in sorted(h1_rows, key=lambda x: x["time"]):
-
-        if row["time"] > setup["time"]:
-            return {
-                "time": row["time"],
-                "price": row["open"]
-            }
-
-    return None
-
-
-def setup_trade_plan(h1_rows, setup, entry, sl):
-
-    if entry is None or sl is None:
-        return None
-
-    before = [
-        x for x in closed(h1_rows)
-        if x["time"] < setup["time"]
-    ]
-
-    if len(before) < 10:
-        return None
-
-    window = before[-10:]
-
-    range_high = max(x["high"] for x in window)
-    range_low = min(x["low"] for x in window)
-    range_height = range_high - range_low
-
-    if range_height <= 0:
-        return None
-
-    if setup["direction"] == "LONG":
-        target = range_high + range_height
-    else:
-        target = range_low - range_height
-
-    risk = abs(entry["price"] - sl)
-
-    if risk <= 0:
-        return None
-
-    reward = (
-        target - entry["price"]
-        if setup["direction"] == "LONG"
-        else entry["price"] - target
-    )
-
-    return {
-        "target": target,
-        "rr": reward / risk
-    }
-
 
 # ============================================================
 # M15 DIAGNOSTICS
@@ -1077,28 +737,6 @@ def m15_diagnostics(
     return out
 
 
-def confirm_m15(
-    m15_rows,
-    setup
-):
-
-    diagnostics = m15_diagnostics(
-        m15_rows,
-        setup
-    )
-
-    for row in diagnostics:
-
-        if row["confirm"]:
-
-            return {
-                "time": row["time"],
-                "price": row["close"]
-            }
-
-    return None
-
-
 # ============================================================
 # M5 DIAGNOSTICS
 # ============================================================
@@ -1227,89 +865,6 @@ def m5_diagnostics(
     return out
 
 
-def find_m5_entry(
-    m5_rows,
-    setup,
-    confirmation
-):
-
-    r = closed(m5_rows)
-
-    after = [
-        x
-        for x in r
-        if x["time"]
-        > confirmation["time"]
-    ]
-
-    candidates = after[
-        :M5_ENTRY_CANDLES
-    ]
-
-    closes = [
-        x["close"]
-        for x in r
-    ]
-    e20 = ema(
-        closes,        20
-    )
-
-    by_time = {
-        x["time"]: i
-        for i, x in enumerate(r)
-    }
-
-    for c in candidates:
-
-        i = by_time[
-            c["time"]
-        ]
-
-        if i < 3:
-            continue
-
-        high3 = max(
-            x["high"]
-            for x in r[i - 3:i]
-        )
-
-        low3 = min(
-            x["low"]
-            for x in r[i - 3:i]
-        )
-
-        if setup["direction"] == "LONG":
-
-            ok = (
-                c["close"]
-                > e20[i]
-                and c["close"]
-                > c["open"]
-            )
-
-        else:
-
-            ok = (
-                c["close"]
-                < e20[i]
-                and c["close"]
-                < c["open"]
-            )
-
-        if (
-            ok
-            and i + 1 < len(r)
-        ):
-
-            return {
-                "signal_time": c["time"],
-                "time": r[i + 1]["time"],
-                "price": r[i + 1]["open"]
-            }
-
-    return None
-
-
 # ============================================================
 # R CALCULATIONS
 # ============================================================
@@ -1402,7 +957,7 @@ def confirmed_m1_swings(m1_rows):
     for i in range(left, len(rows) - right):
         candle = rows[i]
         neighbours = rows[i-left:i] + rows[i+1:i+right+1]
-        confirmed_at = rows[i + right]["time"]
+        confirmed_at = rows[i + right]["time"] + 60
 
         if all(candle["low"] < x["low"] for x in neighbours):
             lows.append({"confirmed_at": confirmed_at, "price": candle["low"]})
@@ -1419,7 +974,7 @@ def simulate_position(
     entry,
     initial_sl
 ):
-    """Historical simulation using confirmed M1 swing trailing from +0.5R."""
+    """Historical simulation using confirmed M1 swing trailing from +0.7R."""
     sl = initial_sl
     if sl is None:
         return None
@@ -1476,7 +1031,7 @@ def simulate_position(
             if direction == "LONG":
                 valid = [
                     x for x in swings_low
-                    if x["confirmed_at"] < candle["time"]
+                    if x["confirmed_at"] <= candle["time"]
                     and x["price"] < candle["close"]
                 ]
                 if valid:
@@ -1488,7 +1043,7 @@ def simulate_position(
             else:
                 valid = [
                     x for x in swings_high
-                    if x["confirmed_at"] < candle["time"]
+                    if x["confirmed_at"] <= candle["time"]
                     and x["price"] > candle["close"]
                 ]
                 if valid:
@@ -1615,25 +1170,24 @@ def get_setups(
 def rebuild_history():
     try:
         for symbol in SYMBOLS:
-            h4 = get_klines(symbol, "Hour4", H4_HISTORY)
-            h1 = get_klines(symbol, "Min60", H1_HISTORY)
-            d1 = get_klines(symbol, "Day1", D1_HISTORY)
             m15 = get_klines(symbol, "Min15", M15_HISTORY)
             m1 = get_klines(symbol, "Min1", M1_HISTORY)
-            found = find_historical_setups(h4, h1, m15, d1)
+            if not m15 or not m1:
+                continue
+            found = find_historical_setups([], [], m15, [])
             active_until = None
 
             for setup in found:
                 setup["symbol"] = symbol
-                entry = build_entry(setup, m15)
+                entry = build_entry(setup, m1)
                 if entry is None:
                     continue
                 if active_until is not None and entry["time"] <= active_until:
                     continue
-                sl = choose_structural_sl(h1, m15, setup, symbol=symbol)
+                sl = choose_structural_sl([], m15, setup, symbol=symbol, entry_price=entry["price"])
                 if sl is None or not passes_minimum_stop_distance(symbol, entry["price"], sl):
                     continue
-                plan = planned_trade(h1, m15, setup, entry["price"], sl)
+                plan = planned_trade([], m15, setup, entry["price"], sl)
                 if plan is None or plan["rr"] < MIN_SETUP_RR:
                     continue
 
@@ -1914,7 +1468,7 @@ def manage_open_positions(symbol, m1, m15, live_executor=None):
                 if direction == "LONG":
                     valid = [
                         x for x in swings_low
-                        if x["confirmed_at"] < candle_time
+                        if x["confirmed_at"] <= candle_time
                         and x["price"] < candle["close"]
                     ]
                     if valid and valid[-1]["price"] > current_sl:
@@ -1924,7 +1478,7 @@ def manage_open_positions(symbol, m1, m15, live_executor=None):
                 else:
                     valid = [
                         x for x in swings_high
-                        if x["confirmed_at"] < candle_time
+                        if x["confirmed_at"] <= candle_time
                         and x["price"] > candle["close"]
                     ]
                     if valid and valid[-1]["price"] < current_sl:
@@ -2047,9 +1601,7 @@ def _live_refresh_impl():
 
     for symbol in SYMBOLS:
         try:
-            h4 = get_klines(symbol, "Hour4", H4_HISTORY)
-            h1 = get_klines(symbol, "Min60", H1_HISTORY)
-            d1 = get_klines(symbol, "Day1", D1_HISTORY)
+            # Signal generation is M15-only; M1 supplies the entry OPEN and position management.
             m15 = get_klines(symbol, "Min15", 500)
             m1 = get_klines(symbol, "Min1", 2000)
 
@@ -2101,11 +1653,11 @@ def _live_refresh_impl():
                             )
                         break
 
-            if not h4 or not h1 or not m15 or not m1:
+            if not m15 or not m1:
                 print(
                     f"LIVE_ANALYSIS symbol={symbol} result=SKIP "
-                    f"reason=MARKET_DATA_MISSING h4={len(h4 or [])} "
-                    f"h1={len(h1 or [])} m15={len(m15 or [])} m1={len(m1 or [])}",
+                    f"reason=MARKET_DATA_MISSING m15={len(m15 or [])} "
+                    f"m1={len(m1 or [])}",
                     flush=True,
                 )
                 continue
@@ -2124,12 +1676,12 @@ def _live_refresh_impl():
                 ).fetchone()
 
             # The startup history rebuild may have restored a current PAPER setup
-            # before live_refresh(). Mirror it only while its selected M15 entry
+            # before live_refresh(). Mirror it only while its selected M1 entry
             # candle is current; old historical entries are never replayed.
-            if active and symbol in LIVE_EXECUTORS:
+            if active and symbol in LIVE_EXECUTORS and active["entry_model"] == STRATEGY_MODEL:
                 live_executor = LIVE_EXECUTORS[symbol]
                 active_entry_time = int(active["entry_time"] or 0)
-                if active_entry_time == (now_ts() // 900) * 900:
+                if active_entry_time == (now_ts() // 60) * 60:
                     active_sl = active["setup_sl"]
                     active_rr = active["planned_rr"]
                     if active_sl is not None and active_rr is not None:
@@ -2139,6 +1691,7 @@ def _live_refresh_impl():
                                     "symbol": symbol,
                                     "signal_time": int(active["setup_time"]),
                                     "direction": active["direction"],
+                                    "model": STRATEGY_MODEL,
                                 },
                                 {
                                     "time": active_entry_time,
@@ -2162,7 +1715,7 @@ def _live_refresh_impl():
                 decision_ts = M15_WS_LAST_CANDLE.get(symbol)
                 if decision_ts is None:
                     decision_ts = (now_ts() // 900) * 900
-                setup = find_latest_setup(h4, h1, m15, d1, as_of_ts=int(decision_ts))
+                setup = find_latest_setup([], [], m15, [], as_of_ts=int(decision_ts))
                 if not setup:
                     print(
                         f"LIVE_ANALYSIS symbol={symbol} result=NO_SETUP",
@@ -2182,7 +1735,7 @@ def _live_refresh_impl():
                             (symbol, setup["signal_time"])
                         ).fetchone()
 
-                    entry = build_entry(setup, m15)
+                    entry = build_entry(setup, m1)
                     if not entry:
                         print(
                             f"LIVE_ANALYSIS symbol={symbol} result=REJECT "
@@ -2196,7 +1749,7 @@ def _live_refresh_impl():
                             f"entry_time={entry.get('time')}",
                             flush=True,
                         )
-                        sl = choose_structural_sl(h1, m15, setup, symbol=symbol)
+                        sl = choose_structural_sl([], m15, setup, symbol=symbol, entry_price=entry["price"])
                         # LIVE validates the per-symbol minimum stop distance against
                         # the executable MEXC quote inside maybe_open(), not this
                         # indicative next-candle open. PAPER keeps its candle-open check.
@@ -2205,7 +1758,7 @@ def _live_refresh_impl():
                             or passes_minimum_stop_distance(symbol, entry["price"], sl)
                         )
                         if stop_ok:
-                            plan = planned_trade(h1, m15, setup, entry["price"], sl)
+                            plan = planned_trade([], m15, setup, entry["price"], sl)
                         else:
                             plan = None
                             print(
@@ -2251,7 +1804,7 @@ def _live_refresh_impl():
                             # A startup history rebuild can already have stored
                             # this exact signal as a PAPER row. Do not let that
                             # duplicate suppress its one eligible live attempt.
-                            # maybe_open independently enforces the current M15
+                            # maybe_open independently enforces the current M1
                             # entry candle and its own idempotency in the LIVE DB.
                             if symbol in LIVE_EXECUTORS:
                                 try:
@@ -5543,7 +5096,7 @@ def engine_loop():
                         f"available_usdt={preflight['available_usdt']:.4f} "
                         f"max_leverage={preflight['max_leverage']} "
                         f"existing_positions={preflight['existing_position_count']} "
-                        "risk_fraction=0.10 orders_placed=false",
+                        f"risk_fraction={preflight['risk_fraction']:.2f} orders_placed=false",
                         flush=True,
                     )
                 except Exception as live_exc:

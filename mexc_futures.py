@@ -1,7 +1,8 @@
-"""MEXC Futures API foundation — deliberately read-only in this phase.
+"""Standalone read-only utilities for MEXC Futures.
 
-No order placement is implemented here. Keep live trading disabled until account,
-contract metadata, fee rate, position sizing and protective-order recovery are tested.
+This module is not imported by main.py and is not the order-execution adapter.
+Live order placement, sizing and exchange-side stop protection are handled by
+mexc_futures_live.py. Keep this helper read-only.
 """
 from __future__ import annotations
 

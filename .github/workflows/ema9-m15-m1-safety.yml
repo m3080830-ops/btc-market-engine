@@ -1,0 +1,49 @@
+name: EMA9 M15-M1 staging safety checks
+
+on:
+  push:
+    branches:
+      - production/ema9-ema18-m15-m1
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  syntax-import-tests-and-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Compile all engine modules
+        run: python -m compileall -q main.py strategy.py mexc_futures_live.py mexc_futures.py
+
+      - name: Import smoke test without exchange access
+        run: |
+          python - <<'PY'
+          import main
+          import strategy
+          import mexc_futures
+          import mexc_futures_live
+          assert strategy.MIN_RR == 1.0
+          assert main.SYMBOLS == ["BTC_USDT", "ETH_USDT"]
+          assert main.TRAIL_ACTIVATION_R == 0.7
+          assert main.SL_PROTECT_ACTIVATION_R == 0.5
+          assert callable(strategy.find_latest_setup)
+          print("PASS: engine imports without exchange calls or order submission")
+          PY
+
+      - name: Run unit tests (offline, no orders)
+        run: python -m unittest discover -s tests -v
+
+      - name: Build deployment image
+        run: docker build --pull=false -t btc-market-engine:staging .

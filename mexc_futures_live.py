@@ -16,6 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
+from strategy import MIN_RR, STRATEGY_MODEL
 
 BASE_URL = "https://api.mexc.com"
 SYMBOL = "BTC_USDT"
@@ -26,20 +27,21 @@ MIN_STOP_DISTANCE_PCT_BY_SYMBOL = {
     "BTC_USDT": BTC_MIN_STOP_DISTANCE_PCT,
     "ETH_USDT": ETH_MIN_STOP_DISTANCE_PCT,
 }
+MAX_RISK_FRACTION = 0.10
 RISK_FRACTION = float(os.getenv("MEXC_RISK_FRACTION", "0.10"))
 MARGIN_USE_CAP = 0.20  # Maximum initial margin is 20% of available Futures USDT.
 MAX_LEVERAGE = 500
 SLIPPAGE_BUFFER_BPS = float(os.getenv("MEXC_SLIPPAGE_BUFFER_BPS", "5"))
 MAX_API_RESPONSE_BYTES = 1_048_576
-M15_CANDLE_SECONDS = 15 * 60
+M1_CANDLE_SECONDS = 60
 
 
-def is_current_m15_entry_candle(entry_time, now):
-    """True only when the planned entry candle is the currently forming M15 candle.
+def is_current_m1_entry_candle(entry_time, now):
+    """True only while the selected M1 entry candle is currently forming.
 
-    Strategy signals are historical closed-candle events. Live execution may
-    enter only on the immediately following M15 candle, never by replaying an
-    old signal after a restart, delayed refresh, or stale market-data response.
+    This prevents a delayed/restarted process from replaying a signal. It is
+    aligned with strategy.build_entry(), which selects the first M1 OPEN at or
+    after the closed M15 signal candle.
     """
     try:
         entry_time = int(entry_time)
@@ -48,8 +50,8 @@ def is_current_m15_entry_candle(entry_time, now):
         return False
     if entry_time <= 0 or now <= 0 or entry_time > now:
         return False
-    current_m15_open = (now // M15_CANDLE_SECONDS) * M15_CANDLE_SECONDS
-    return entry_time == current_m15_open
+    current_m1_open = (now // M1_CANDLE_SECONDS) * M1_CANDLE_SECONDS
+    return entry_time == current_m1_open
 
 
 def probe_mexc_https(host="api.mexc.com", port=443, timeout=4):
@@ -171,7 +173,7 @@ def calculate_position_sizing(
         entry_price <= 0 or stop_price <= 0 or entry_price == stop_price
         or available_balance <= 0 or contract_size <= 0 or vol_unit <= 0
         or min_vol <= 0 or margin_use_fraction <= 0 or margin_use_fraction > 1
-        or risk_fraction <= 0 or risk_fraction >= 1 or min_leverage < 1
+        or risk_fraction <= 0 or risk_fraction > MAX_RISK_FRACTION or min_leverage < 1
         or contract_max_leverage < 1 or account_max_leverage < 1
     ):
         raise MexcLiveError("Position sizing input is outside safe bounds")
@@ -858,6 +860,8 @@ class MexcFuturesLive:
         """Read-only Futures checks; no order is created or modified."""
         if not self.enabled:
             raise MexcLiveError("LIVE flag or MEXC API credentials are not enabled")
+        if not math.isfinite(RISK_FRACTION) or not (0 < RISK_FRACTION <= MAX_RISK_FRACTION):
+            raise MexcLiveError("MEXC_RISK_FRACTION must be > 0 and <= 0.10")
 
         mode = self._position_mode()
         if mode != 1:
@@ -910,6 +914,7 @@ class MexcFuturesLive:
             "vol_unit": vol_unit,
             "min_vol": min_vol,
             "existing_position_count": len(existing_positions),
+            "risk_fraction": RISK_FRACTION,
             "side_limits": side_limits,
         }
 
@@ -917,15 +922,30 @@ class MexcFuturesLive:
         """Open one fresh setup for this Futures symbol; never replay stale PAPER entries."""
         if not self.enabled or not setup or setup.get("symbol", self.symbol) != self.symbol:
             return False
-        if entry is None or initial_sl is None or planned_rr is None:
+        if setup.get("model") != STRATEGY_MODEL:
+            self._log(
+                "ENTRY_SKIPPED",
+                symbol=self.symbol,
+                setup_time=setup.get("signal_time"),
+                reason="unsupported_strategy_model",
+                model=setup.get("model"),
+                required_model=STRATEGY_MODEL,
+            )
+            return False
+        if entry is None or initial_sl is None or planned_rr is None or planned_target is None:
             return False
         try:
             planned_rr = float(planned_rr)
             entry_price = float(entry["price"])
             initial_sl = float(initial_sl)
+            planned_target = float(planned_target)
         except (KeyError, TypeError, ValueError):
             return False
-        if not math.isfinite(entry_price) or not math.isfinite(initial_sl) or entry_price <= 0:
+        if (
+            not math.isfinite(planned_rr) or not math.isfinite(entry_price)
+            or not math.isfinite(initial_sl) or not math.isfinite(planned_target)
+            or entry_price <= 0
+        ):
             return False
         setup_time = int(setup.get("signal_time", 0) or 0)
         entry_started = time.monotonic()
@@ -941,33 +961,32 @@ class MexcFuturesLive:
         try:
             entry_time = int(entry["time"])
             now = int(now_ts)
-            # The strategy's entry timestamp is the OPEN time of the M15 candle
-            # immediately following its closed-candle trigger. Execute only while
-            # that exact candle is current. A historical signal must never become
-            # a delayed MARKET order after a restart or missed WebSocket refresh.
-            current_m15_open = (now // M15_CANDLE_SECONDS) * M15_CANDLE_SECONDS
-            if entry_time != current_m15_open:
+            signal_close_time = setup_time + 900
+            current_m1_open = (now // M1_CANDLE_SECONDS) * M1_CANDLE_SECONDS
+            if entry_time < signal_close_time:
+                self._log(
+                    "ENTRY_SKIPPED", setup_time=setup_time,
+                    reason="entry_precedes_signal_close",
+                    entry_time=entry_time, signal_close_time=signal_close_time,
+                )
+                return False
+            if entry_time > signal_close_time + M1_CANDLE_SECONDS:
+                self._log(
+                    "ENTRY_SKIPPED", setup_time=setup_time,
+                    reason="entry_too_late_after_signal_close",
+                    entry_time=entry_time, signal_close_time=signal_close_time,
+                    maximum_entry_time=signal_close_time + M1_CANDLE_SECONDS,
+                )
+                return False
+            if not is_current_m1_entry_candle(entry_time, now):
                 reason = "future_entry_candle" if entry_time > now else "stale_entry_candle"
                 self._log(
                     "ENTRY_SKIPPED",
                     setup_time=setup_time,
                     reason=reason,
                     entry_time=entry_time,
-                    current_m15_candle=current_m15_open,
+                    current_m1_candle=current_m1_open,
                     age_seconds=now - entry_time,
-                )
-                return False
-
-            # Do not chase a signal late in its M15 entry candle. The candle
-            # open is the strategy's reference entry; if execution is delayed
-            # or price has already run, skip instead of entering a different
-            # trade than the one whose SL/TP/RR were calculated.
-            entry_age = now - entry_time
-            if entry_age > 180:
-                self._log(
-                    "ENTRY_SKIPPED", setup_time=setup_time,
-                    reason="entry_candle_too_late",
-                    entry_age_seconds=entry_age, max_age_seconds=180,
                 )
                 return False
 
@@ -1046,26 +1065,18 @@ class MexcFuturesLive:
                     minimum_pct=min_stop_distance_pct * 100,
                 )
                 return False
-            if planned_target is None:
-                # Compatibility fallback for older callers. Current live path
-                # always supplies the structural target calculated at signal time.
-                reward_reference = max(0.0, planned_rr) * abs(entry_price - sl)
-                planned_target = (
-                    entry_price + reward_reference if direction == "LONG"
-                    else entry_price - reward_reference
-                )
             reward = (
                 float(planned_target) - price if direction == "LONG"
                 else price - float(planned_target)
             )
             risk = abs(price - sl)
             live_rr = reward / risk if risk > 0 and reward > 0 else 0.0
-            if live_rr < 1.0:
+            if live_rr < MIN_RR:
                 self._log(
                     "ENTRY_SKIPPED", symbol=self.symbol,
                     setup_time=setup_time, reason="RR_BELOW_MIN_AT_MARKET",
                     market_price=price, sl=sl, target=planned_target,
-                    rr=round(live_rr, 6), min_rr=1.0,
+                    rr=round(live_rr, 6), min_rr=MIN_RR,
                 )
                 return False
             planned_rr = live_rr

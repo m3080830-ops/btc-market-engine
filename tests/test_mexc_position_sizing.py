@@ -1,14 +1,20 @@
 import unittest
 from unittest.mock import Mock
 
+import strategy
+
 from mexc_futures_live import (
     MexcLiveError, MexcFuturesLive, calculate_position_sizing,
     build_market_open_payload,
-    is_current_m15_entry_candle,
+    is_current_m1_entry_candle, MIN_RR,
 )
 
 
 class PositionSizingTests(unittest.TestCase):
+    def test_live_and_strategy_minimum_rr_share_one_constant(self):
+        self.assertEqual(MIN_RR, strategy.MIN_RR)
+        self.assertEqual(MIN_RR, 1.0)
+
     def make_sizing(self, stop_pct, **overrides):
         entry = 100_000.0
         stop = entry * (1.0 - stop_pct / 100.0)
@@ -102,6 +108,10 @@ class PositionSizingTests(unittest.TestCase):
         with self.assertRaises(MexcLiveError):
             self.make_sizing(0.10, stop_price=100000.0)
 
+    def test_sizing_rejects_risk_fraction_above_ten_percent(self):
+        with self.assertRaises(MexcLiveError):
+            self.make_sizing(0.10, risk_fraction=0.100001)
+
 
 class MarketOrderPayloadTests(unittest.TestCase):
     def test_long_payload_uses_mexc_futures_fields(self):
@@ -181,19 +191,50 @@ class FuturesPreflightTests(unittest.TestCase):
         client._request.assert_not_called()
 
 
-class M15LiveEntryFreshnessTests(unittest.TestCase):
-    def test_only_current_m15_candle_is_eligible(self):
+class StrategyModelGateTests(unittest.TestCase):
+    def test_adapter_rejects_missing_or_legacy_strategy_model_before_execution(self):
+        for model in (None, "TREND_ONLY_LEGACY"):
+            client = object.__new__(MexcFuturesLive)
+            client.enabled = True
+            client.symbol = "BTC_USDT"
+            client._log = Mock()
+            setup = {
+                "symbol": "BTC_USDT",
+                "signal_time": 1_794_178_140,
+                "direction": "LONG",
+            }
+            if model is not None:
+                setup["model"] = model
+            result = client.maybe_open(
+                setup,
+                {"time": 1_794_178_200, "price": 75000.0},
+                74625.0,
+                1.0,
+                75000.0,
+                1_794_178_230,
+                planned_target=75375.0,
+            )
+            self.assertFalse(result)
+            client._log.assert_called_once()
+            self.assertEqual(
+                client._log.call_args.kwargs["reason"],
+                "unsupported_strategy_model",
+            )
+
+
+class M1LiveEntryFreshnessTests(unittest.TestCase):
+    def test_only_current_m1_candle_is_eligible(self):
         now = 1_794_178_205
-        current_open = (now // 900) * 900
-        self.assertTrue(is_current_m15_entry_candle(current_open, now))
-        self.assertFalse(is_current_m15_entry_candle(current_open - 900, now))
-        self.assertFalse(is_current_m15_entry_candle(current_open - 4 * 900, now))
-        self.assertFalse(is_current_m15_entry_candle(current_open + 900, now))
+        current_open = (now // 60) * 60
+        self.assertTrue(is_current_m1_entry_candle(current_open, now))
+        self.assertFalse(is_current_m1_entry_candle(current_open - 60, now))
+        self.assertFalse(is_current_m1_entry_candle(current_open - 4 * 60, now))
+        self.assertFalse(is_current_m1_entry_candle(current_open + 60, now))
 
     def test_invalid_timestamps_are_not_eligible(self):
-        self.assertFalse(is_current_m15_entry_candle(None, 1_794_178_205))
-        self.assertFalse(is_current_m15_entry_candle("bad", 1_794_178_205))
-        self.assertFalse(is_current_m15_entry_candle(0, 1_794_178_205))
+        self.assertFalse(is_current_m1_entry_candle(None, 1_794_178_205))
+        self.assertFalse(is_current_m1_entry_candle("bad", 1_794_178_205))
+        self.assertFalse(is_current_m1_entry_candle(0, 1_794_178_205))
 
     def test_maybe_open_skips_old_signal_before_any_exchange_or_database_call(self):
         client = object.__new__(MexcFuturesLive)
@@ -202,14 +243,15 @@ class M15LiveEntryFreshnessTests(unittest.TestCase):
         client._log = Mock()
 
         now = 1_794_178_205
-        current_open = (now // 900) * 900
+        current_open = (now // 60) * 60
         result = client.maybe_open(
-            {"symbol": "BTC_USDT", "signal_time": current_open - 2 * 900, "direction": "SHORT"},
-            {"time": current_open - 900, "price": 75_565.5},
+            {"symbol": "BTC_USDT", "signal_time": current_open - 60 - 900, "direction": "SHORT", "model": "EMA9_EMA18_M15_DOUBLE_BREAK"},
+            {"time": current_open - 60, "price": 75_565.5},
             75_910.97,
             2.0,
             74_500.0,
             now,
+            planned_target=75_220.0,
         )
 
         self.assertFalse(result)
@@ -217,8 +259,30 @@ class M15LiveEntryFreshnessTests(unittest.TestCase):
         logged = client._log.call_args
         self.assertEqual(logged.args[0], "ENTRY_SKIPPED")
         self.assertEqual(logged.kwargs["reason"], "stale_entry_candle")
-        self.assertEqual(logged.kwargs["current_m15_candle"], current_open)
-        self.assertEqual(logged.kwargs["age_seconds"], now - (current_open - 900))
+        self.assertEqual(logged.kwargs["current_m1_candle"], current_open)
+        self.assertEqual(logged.kwargs["age_seconds"], now - (current_open - 60))
+
+    def test_maybe_open_rejects_m1_entry_more_than_one_bar_after_signal_close(self):
+        client = object.__new__(MexcFuturesLive)
+        client.enabled = True
+        client.symbol = "BTC_USDT"
+        client._log = Mock()
+        now = 1_794_178_205
+        current_open = (now // 60) * 60
+        client.maybe_open(
+            {"symbol": "BTC_USDT", "signal_time": current_open - 2 * 60 - 900, "direction": "SHORT", "model": "EMA9_EMA18_M15_DOUBLE_BREAK"},
+            {"time": current_open, "price": 75_565.5},
+            75_910.97,
+            2.0,
+            74_500.0,
+            now,
+            planned_target=75_220.0,
+        )
+        client._log.assert_called_once()
+        self.assertEqual(
+            client._log.call_args.kwargs["reason"],
+            "entry_too_late_after_signal_close",
+        )
 
 
 if __name__ == "__main__":
