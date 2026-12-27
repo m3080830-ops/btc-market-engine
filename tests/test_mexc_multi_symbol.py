@@ -41,18 +41,22 @@ class MultiSymbolLiveTests(unittest.TestCase):
             return MexcFuturesLive(db_path, symbol=symbol)
 
     def _setup_and_entry(self, entry_price, stop_price, symbol="ETH_USDT", target_price=None):
-        # Build a deterministic fresh-entry fixture inside the current M15 candle.
-        # The live adapter intentionally rejects entries more than 180 seconds
-        # after candle open, so wall-clock seconds must not make this test flaky.
-        entry_time = (int(time.time()) // 900) * 900
+        # Build an eligible current-M1 entry and a separate structural target.
+        entry_time = (int(time.time()) // 60) * 60
         now = entry_time + 30
+        signal_time = (entry_time // 900) * 900 - 900
+        target = (
+            entry_price + abs(entry_price - stop_price)
+            if target_price is None else target_price
+        )
         return (
-            {"symbol": symbol, "signal_time": entry_time - 900, "direction": "LONG"},
+            {"symbol": symbol, "signal_time": signal_time, "direction": "LONG"},
             {"time": entry_time, "price": entry_price},
             stop_price,
             1.5,
-            entry_price if target_price is None else target_price,
+            entry_price,
             now,
+            target,
         )
 
     def test_open_position_stop_update_uses_position_stop_plan_id(self):
