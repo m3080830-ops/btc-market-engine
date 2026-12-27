@@ -21,9 +21,16 @@ from strategy import (
 )
 
 try:
-    from mexc_futures_live import MexcFuturesLive
+    from mexc_futures_live import (
+        MexcFuturesLive,
+        MIN_STOP_DISTANCE_PCT_BY_SYMBOL,
+    )
 except Exception as _mexc_live_import_exc:
     MexcFuturesLive = None
+    MIN_STOP_DISTANCE_PCT_BY_SYMBOL = {
+        "BTC_USDT": 0.005,
+        "ETH_USDT": 0.005,
+    }
     MEXC_LIVE_IMPORT_ERROR = type(_mexc_live_import_exc).__name__
 else:
     MEXC_LIVE_IMPORT_ERROR = None
@@ -77,14 +84,6 @@ PORT = int(
 # ============================================================
 # BASIC HELPERS
 # ============================================================
-
-BTC_MIN_STOP_DISTANCE_PCT = 0.005
-ETH_MIN_STOP_DISTANCE_PCT = 0.005
-MIN_STOP_DISTANCE_PCT_BY_SYMBOL = {
-    "BTC_USDT": BTC_MIN_STOP_DISTANCE_PCT,
-    "ETH_USDT": ETH_MIN_STOP_DISTANCE_PCT,
-}
-
 
 def passes_minimum_stop_distance(symbol, entry_price, stop_price):
     """Apply the configured initial Entry-to-SL minimum to BTC and ETH."""
