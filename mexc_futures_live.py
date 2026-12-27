@@ -16,6 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
+from strategy import MIN_RR
 
 BASE_URL = "https://api.mexc.com"
 SYMBOL = "BTC_USDT"
@@ -1060,12 +1061,12 @@ class MexcFuturesLive:
             )
             risk = abs(price - sl)
             live_rr = reward / risk if risk > 0 and reward > 0 else 0.0
-            if live_rr < 1.0:
+            if live_rr < MIN_RR:
                 self._log(
                     "ENTRY_SKIPPED", symbol=self.symbol,
                     setup_time=setup_time, reason="RR_BELOW_MIN_AT_MARKET",
                     market_price=price, sl=sl, target=planned_target,
-                    rr=round(live_rr, 6), min_rr=1.0,
+                    rr=round(live_rr, 6), min_rr=MIN_RR,
                 )
                 return False
             planned_rr = live_rr
