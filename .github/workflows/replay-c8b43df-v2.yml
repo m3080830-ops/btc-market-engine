@@ -1,0 +1,55 @@
+name: BTC M1 replay - c8b43df (retry)
+on:
+  push:
+    branches:
+      - replay/c8b43df-btc-m1-20261115-1214
+    paths:
+      - .github/workflows/replay-c8b43df-v2.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c8b43dfac56d4e543662e3d4553077a01fb1640d
+      - name: Checkout isolated replay runner
+        uses: actions/checkout@v4
+        with:
+          ref: replay/c8b43df-btc-m1-20261115-1214
+          path: replay-runner
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download archived candles
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/m3080830-ops/btc-market-engine/actions/artifacts/16731162068/zip" \
+            -o /tmp/candles.zip
+      - name: Run chronological M1 replay
+        run: |
+          cp replay-runner/tools/replay_c8b43df_btc_m1.py ./replay_c8b43df_btc_m1.py
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("replay_c8b43df_btc_m1.py")
+          s = p.read_text()
+          start = s.index('    token = os.environ["GITHUB_TOKEN"]')
+          end = s.index('    with zipfile.ZipFile(zip_path) as zf:', start)
+          s = s[:start] + '    zip_path = "/tmp/candles.zip"\n' + s[end:]
+          s = s.replace('END = 1795938300    # 2026-11-29 07:45 UTC (exclusive)', 'END = 1797234300    # 2026-12-14 07:45 UTC (exclusive)')
+          s = s.replace('len(selected) != 20160', 'len(selected) != 41760')
+          p.write_text(s)
+          PY
+          python replay_c8b43df_btc_m1.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: btc-m1-chronological-replay-c8b43df-20261115-1214
+          path: replay-output/
