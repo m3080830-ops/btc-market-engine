@@ -505,7 +505,7 @@ def read_archived_csv(path):
 def git_blob_sha(path):
     with open(path, "rb") as file:
         payload = file.read()
-    header = b"blob " + str(len(payload)).encode("ascii") + b"\\0"
+    header = b"blob " + str(len(payload)).encode("ascii") + bytes([0])
     return hashlib.sha1(header + payload).hexdigest()
 
 
