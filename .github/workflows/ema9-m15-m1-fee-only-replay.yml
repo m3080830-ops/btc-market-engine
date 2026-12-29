@@ -3,13 +3,16 @@ name: EMA9 M15-M1 fee-only historical replay
 on:
   push:
     branches:
-      - production/ema9-ema18-m15-m1
+      - research/m15-double-break-replay-20261229
     paths:
       - "tools/ema9_m15_m1_fee_only_replay.py"
       - ".github/workflows/ema9-m15-m1-fee-only-replay.yml"
 
+  workflow_dispatch:
+
 permissions:
   contents: read
+  actions: read
 
 jobs:
   replay:
@@ -20,8 +23,18 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Run read-only MEXC fee-only replay
+      - name: Download exact archived candle inputs from the prior replay
+        uses: actions/download-artifact@v4
+        with:
+          name: ema9-m15-m1-fee-only-replay
+          run-id: 52104960284
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run archived M15-only replay with slippage sensitivity
+        env:
+          REPLAY_FROM_ARCHIVE: "1"
+          STRATEGY_SOURCE_COMMIT: "1d7e511f7fe7fa0d7e6b9c78d2738cf291acef0d"
         run: |
+          python -m py_compile strategy.py tools/ema9_m15_m1_fee_only_replay.py
           python tools/ema9_m15_m1_fee_only_replay.py 2>&1 | tee fee-only-replay.log
       - uses: actions/upload-artifact@v6
         with:
