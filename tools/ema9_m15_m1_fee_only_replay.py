@@ -510,6 +510,7 @@ def git_blob_sha(path):
 
 
 def summarize_slippage(trades, bps_per_side):
+    trades = sorted(trades, key=lambda trade: trade["entry_time_utc"])
     net_values, gross_values = [], []
     fee_r = slip_r = 0.0
     for trade in trades:
