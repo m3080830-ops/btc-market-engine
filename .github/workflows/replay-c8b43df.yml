@@ -1,0 +1,41 @@
+name: BTC M1 replay - c8b43df
+on:
+  push:
+    branches:
+      - replay/c8b43df-btc-m1-20261115-1214
+    paths:
+      - .github/workflows/replay-c8b43df.yml
+      - tools/replay_c8b43df_btc_m1.py
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c8b43dfac56d4e543662e3d4553077a01fb1640d
+      - name: Add isolated replay runner
+        uses: actions/checkout@v4
+        with:
+          ref: replay/c8b43df-btc-m1-20261115-1214
+          path: replay-runner
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run chronological M1 replay
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p replay-output
+          cp replay-runner/tools/replay_c8b43df_btc_m1.py ./replay_c8b43df_btc_m1.py
+          # The raw archive spans 29 continuous days; first 20 days are indicator warm-up.
+          sed -i 's/END = 1795938300.*/END = 1797234300    # 2026-12-14 07:45 UTC (exclusive)/' replay_c8b43df_btc_m1.py
+          sed -i 's/len(selected) != 20160/len(selected) != 41760/' replay_c8b43df_btc_m1.py
+          python replay_c8b43df_btc_m1.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: btc-m1-chronological-replay-c8b43df-20261115-1214
+          path: replay-output/
