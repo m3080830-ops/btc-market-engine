@@ -11,6 +11,7 @@ protection / M1 swing trailing.
 from __future__ import annotations
 
 import csv
+import hashlib
 import importlib.util
 import json
 import math
@@ -488,8 +489,69 @@ def summarize(trades):
     }
 
 
+def read_archived_csv(path):
+    rows = []
+    with open(path, newline="") as file:
+        for raw in csv.DictReader(file):
+            stamp = int(float(raw["time"]))
+            if stamp >= 10_000_000_000:
+                stamp //= 1000
+            rows.append({"time": stamp, "open": float(raw["open"]), "high": float(raw["high"]),
+                         "low": float(raw["low"]), "close": float(raw["close"]),
+                         "vol": float(raw.get("vol") or 0.0)})
+    return sorted(rows, key=lambda row: row["time"])
+
+
+def git_blob_sha(path):
+    with open(path, "rb") as file:
+        payload = file.read()
+    header = b"blob " + str(len(payload)).encode("ascii") + b"\\0"
+    return hashlib.sha1(header + payload).hexdigest()
+
+
+def summarize_slippage(trades, bps_per_side):
+    net_values, gross_values = [], []
+    fee_r = slip_r = 0.0
+    for trade in trades:
+        risk_gap = abs(float(trade["entry"]) - float(trade["initial_sl"]))
+        if risk_gap <= 0:
+            continue
+        gross = float(trade["gross_R"])
+        fee = float(trade["taker_fees_R_est"])
+        slip = ((float(trade["entry"]) + float(trade["exit"])) / risk_gap) * (float(bps_per_side) / 10000.0)
+        gross_values.append(gross)
+        fee_r += fee
+        slip_r += slip
+        net_values.append(gross - fee - slip)
+    equity = peak = max_dd = 0.0
+    for value in net_values:
+        equity += value
+        peak = max(peak, equity)
+        max_dd = max(max_dd, peak - equity)
+    gross_wins = sum(max(0.0, value) for value in gross_values)
+    gross_losses = abs(sum(min(0.0, value) for value in gross_values))
+    return {
+        "trades_closed": len(net_values), "gross_R": round(sum(gross_values), 5),
+        "taker_fees_R_est": round(fee_r, 5), "slippage_R_est": round(slip_r, 5),
+        "total_costs_R_est": round(fee_r + slip_r, 5),
+        "net_R_est": round(sum(net_values), 5),
+        "win_rate_net_pct": round(100 * sum(value > 0 for value in net_values) / len(net_values), 2) if net_values else 0.0,
+        "average_net_R_per_trade": round(sum(net_values) / len(net_values), 5) if net_values else 0.0,
+        "max_drawdown_net_R": round(max_dd, 5),
+        "profit_factor_gross": round(gross_wins / gross_losses, 5) if gross_losses else (None if not gross_wins else "INF"),
+    }
+
+
+def slippage_sensitivity(trades):
+    return {str(bps): {
+        "combined": summarize_slippage(trades, bps),
+        "by_symbol": {symbol: summarize_slippage([t for t in trades if t["symbol"] == symbol], bps) for symbol in SYMBOLS},
+    } for bps in (0, 1, 2, 5)}
+
+
 def main():
     os.makedirs("backtest-output", exist_ok=True)
+    archive_mode = os.environ.get("REPLAY_FROM_ARCHIVE", "0") == "1"
     data = {}
     download_manifest = {}
     for symbol in SYMBOLS:
@@ -498,12 +560,19 @@ def main():
             start = START - days * 86400
             # End-exclusive period; fetch through the final required candle open.
             end = END - 1
-            rows, pages = fetch(symbol, interval, start, end)
+            if archive_mode:
+                archive_path = f"backtest-output/{symbol}_{interval}.csv"
+                if not os.path.isfile(archive_path):
+                    raise RuntimeError(f"Archived candle input missing: {archive_path}")
+                rows, pages = read_archived_csv(archive_path), 0
+            else:
+                rows, pages = fetch(symbol, interval, start, end)
             data[symbol][interval] = rows
             download_manifest[f"{symbol}_{interval}"] = {
                 "candles_downloaded": len(rows),
                 "api_batches": pages,
                 "warmup_days_requested": days,
+                "source": "archived_artifact_run_52104960284" if archive_mode else "mexc_public_api",
                 "first_open_utc": iso(rows[0]["time"]),
                 "last_open_utc": iso(rows[-1]["time"]),
             }
@@ -512,7 +581,7 @@ def main():
                 writer.writeheader()
                 for row in rows:
                     writer.writerow(row)
-            print(f"DOWNLOADED {symbol} {interval}: {len(rows)} candles in {pages} batches", flush=True)
+            print(f"{'ARCHIVED' if archive_mode else 'DOWNLOADED'} {symbol} {interval}: {len(rows)} candles ({pages} API batches)", flush=True)
 
     variants = {
         "ema9_ema18_m15_double_break_fee_only": {"trend": 0.005, "range": 0.005},
@@ -521,7 +590,7 @@ def main():
         "status": "COMPLETED",
         "period_start_utc": iso(START),
         "period_end_utc_exclusive": iso(END),
-        "strategy_commit": "2cdf0d685d238ffd6d2754587a3cec015ecce1b4",
+        "strategy_commit": "1d7e511f7fe7fa0d7e6b9c78d2738cf291acef0d",
         "variants": {},
     }
 
@@ -547,11 +616,11 @@ def main():
         per_symbol = {symbol: summarize(results[symbol]["closed_trades"]) for symbol in SYMBOLS}
         report = {
         "status": "COMPLETED",
-        "strategy_commit": "303ae268263d4ecf7135a5b3bf40304138b99c7e",
-        "strategy_file_sha": "bf0495bcaff4f5d20ba40002fa5fdf799fa5d083",
+        "replay_commit": os.environ.get("GITHUB_SHA", "unknown"),
+        "strategy_source_commit": os.environ.get("STRATEGY_SOURCE_COMMIT", "1d7e511f7fe7fa0d7e6b9c78d2738cf291acef0d"),
+        "strategy_file_sha": git_blob_sha(strategy.__file__),
+        "input_source": "archived_github_actions_artifact_52104960284" if archive_mode else "mexc_public_api",
         "period": {
-            "start_cet": iso(START),
-            "end_cet_exclusive": iso(END),
             "start_utc": iso(START),
             "requested_full_window_start_utc": "2026-11-15T00:00:00+00:00",
             "full_window_coverage": "PARTIAL: MEXC public Min1 endpoint returned data only from 2026-11-26T18:01:00Z; 2026-11-15 through 2026-11-26T18:00:00Z unavailable from this API query.",
@@ -560,8 +629,8 @@ def main():
         },
         "methodology": {
             "chronology": "M1 bar-by-bar in ascending time. Decision at each M1 open boundary t, after prior M1 bar has closed. Entry at current M1 open only.",
-            "lookahead_control": "At each t, M15/H1/H4/D1 rows are filtered by candle_open < t AND candle_open + interval_seconds <= t. Assertions run at every M1 step. No higher-timeframe candle with close > t is passed to strategy functions.",
-            "signal": "Production strategy.find_latest_setup() called at every M15 close boundary using exact strategy.py imported from this commit. Signal accepted only when signal_time + 900 == t.",
+            "lookahead_control": "EMA values are causal. Each M15 pivot uses 2 left + 2 right bars and is referenced only after its second right-hand candle has closed before the relevant break. The runner admits signals only at their exact M15 close boundary. M1 trailing pivots become eligible only after 2 right M1 bars have closed; SL updates apply from the next M1 bar. H1/H4/D1 are not signal filters.",
+            "signal": "M15-only strategy.find_historical_setups([], [], M15) generates FIRST_BREAK -> RECLAIM -> confirmed HL/LH -> SECOND_BREAK signals. Entries use the first M1 open at the signal's M15 close boundary.",
             "sl": "Production strategy.choose_structural_sl() exact pivot stop; never widened. Reject the setup when exact stop distance is below 0.5% of entry. Recompute planned_trade RR using the unchanged exact stop.",
             "target": "Production planned_trade() structural target and >=1R are used only as entry eligibility. Current live path sends stop-loss protection; no TP order is submitted, so no artificial TP exit is simulated.",
             "position_management": "main.py protection at +0.5R locks -0.5R; M1 confirmed swing trailing starts at +0.7R, 2 left/2 right. Pivots are precomputed but exposed only after their right-side confirmation candle closes before current t. Updates become active on the next M1 candle. Existing stop is tested before any same-bar favourable excursion; if stop and favourable target region occur in the same candle, stop wins. A bar occupied by a position cannot also host a replacement entry even if its stop is hit intrabar.",
@@ -574,6 +643,7 @@ def main():
         "download_manifest": download_manifest,
         "results_by_symbol": per_symbol,
         "combined": combined,
+        "slippage_sensitivity_bps_per_side": slippage_sensitivity(all_trades),
         "diagnostics": {
             symbol: {
                 "m1_processed": results[symbol]["m1_processed"],
